@@ -63,6 +63,79 @@ class PortageEnvTests(unittest.TestCase):
                 portage_env.resolve_gentoo_repo(overlay, explicit), explicit.resolve()
             )
 
+    def test_ensure_fresh_gentoo_repo_auto_syncs_when_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            overlay = tmp_path / "overlay"
+            overlay.mkdir()
+            sys_gentoo = tmp_path / "system-gentoo"
+            _make_fake_gentoo_tree(sys_gentoo)
+            (sys_gentoo / "metadata").mkdir(exist_ok=True)
+            # Mark system Gentoo as 3 days old via metadata/timestamp.x
+            (sys_gentoo / "metadata/timestamp.x").write_text(
+                "1000000000 Mon 01 Jan 2001 00:00:00 AM UTC\n", encoding="utf-8"
+            )
+
+            synced_targets: list[Path] = []
+
+            def fake_sync(target: Path) -> None:
+                synced_targets.append(target)
+                _make_fake_gentoo_tree(target, version="1.6.15")
+
+            # System repo is > 24h old and .cache/gentoo missing -> auto-syncs into .cache/gentoo
+            res = portage_env.ensure_fresh_gentoo_repo(
+                overlay,
+                max_age_hours=24.0,
+                sync_fn=fake_sync,
+                quiet=True,
+                system_gentoo_repo=sys_gentoo,
+            )
+            expected_local = portage_env.default_local_gentoo_repo(overlay).resolve()
+            self.assertEqual(res, expected_local)
+            self.assertEqual(synced_targets, [expected_local])
+
+            # Second call sees fresh .cache/gentoo -> skips sync
+            res2 = portage_env.ensure_fresh_gentoo_repo(
+                overlay,
+                max_age_hours=24.0,
+                sync_fn=fake_sync,
+                quiet=True,
+                system_gentoo_repo=sys_gentoo,
+            )
+            self.assertEqual(res2, expected_local)
+            self.assertEqual(len(synced_targets), 1)
+
+            # If auto-sync fails offline, falls back to existing stale repo cleanly
+            (expected_local / portage_env.SYNC_STAMP_FILE).write_text("1000000000\n", encoding="utf-8")
+
+            def failing_sync(_target: Path) -> None:
+                raise RuntimeError("offline")
+
+            res3 = portage_env.ensure_fresh_gentoo_repo(
+                overlay,
+                max_age_hours=24.0,
+                sync_fn=failing_sync,
+                quiet=True,
+                system_gentoo_repo=sys_gentoo,
+            )
+            self.assertEqual(res3, expected_local)
+
+            # If system repo IS fresh (<24h) and local cache is missing, uses system repo without syncing
+            overlay2 = tmp_path / "overlay2"
+            overlay2.mkdir()
+            fresh_sys = tmp_path / "fresh-sys-gentoo"
+            _make_fake_gentoo_tree(fresh_sys)
+            calls2: list[Path] = []
+            res4 = portage_env.ensure_fresh_gentoo_repo(
+                overlay2,
+                max_age_hours=24.0,
+                sync_fn=lambda p: calls2.append(p),
+                quiet=True,
+                system_gentoo_repo=fresh_sys,
+            )
+            self.assertEqual(res4, fresh_sys)
+            self.assertEqual(calls2, [])
+
     def test_prepare_rootless_env_creates_configs_and_vars(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             overlay = Path(tmp) / "overlay"

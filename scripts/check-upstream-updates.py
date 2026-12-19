@@ -441,21 +441,29 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--sync",
         action="store_true",
         help=(
-            "Rootlessly pull/refresh the local Gentoo Portage snapshot into "
+            "Force-refresh the local Gentoo Portage snapshot in "
             "<overlay>/.cache/gentoo (or --gentoo-repo) before checking."
         ),
+    )
+    parser.add_argument(
+        "--no-sync",
+        action="store_true",
+        help="Disable automatic rootless sync into .cache/gentoo when existing trees are > --max-age old.",
     )
     parser.add_argument(
         "--sync-method",
         choices=("auto", "rsync", "git", "tarball"),
         default="auto",
-        help="Sync transport used with --sync (default: auto).",
+        help="Sync transport used when syncing .cache/gentoo (default: auto).",
     )
     parser.add_argument(
         "--max-age",
         type=float,
-        default=0.0,
-        help="With --sync, skip syncing if the local snapshot is newer than this many hours.",
+        default=None,
+        help=(
+            f"Max snapshot age in hours before auto-syncing .cache/gentoo "
+            f"(default: {portage_env.DEFAULT_GENTOO_MAX_AGE_HOURS:g}h; with --sync defaults to 0)."
+        ),
     )
     parser.add_argument(
         "--arch",
@@ -510,34 +518,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"Error: overlay directory not found: {overlay_root}\n")
         return 1
 
-    if args.sync:
-        gentoo_root = (
-            args.gentoo_repo.resolve()
-            if args.gentoo_repo is not None
-            else portage_env.default_local_gentoo_repo(overlay_root).resolve()
+    effective_max_age = (
+        args.max_age
+        if args.max_age is not None
+        else (0.0 if args.sync else portage_env.DEFAULT_GENTOO_MAX_AGE_HOURS)
+    )
+
+    def _do_sync(target: Path) -> None:
+        sync_mod = _load_sync_gentoo()
+        sync_mod.sync_gentoo_tree(
+            target,
+            method=args.sync_method,
+            max_age_hours=effective_max_age if args.sync else 0.0,
+            quiet=args.as_json,
         )
-        try:
-            sync_mod = _load_sync_gentoo()
-            sync_mod.sync_gentoo_tree(
-                gentoo_root,
-                method=args.sync_method,
-                max_age_hours=args.max_age,
-                quiet=args.as_json,
-            )
-        except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
-            sys.stderr.write(f"Error syncing Gentoo Portage snapshot: {exc}\n")
-            return 1
-    else:
-        gentoo_root = portage_env.resolve_gentoo_repo(overlay_root, args.gentoo_repo)
-        if (
-            args.gentoo_repo is None
-            and gentoo_root == portage_env.SYSTEM_GENTOO_REPO
-            and not args.as_json
-        ):
-            sys.stderr.write(
-                f"Note: using system {gentoo_root} (pass --sync to fetch a fresh "
-                f"rootless snapshot into {portage_env.default_local_gentoo_repo(overlay_root)}).\n"
-            )
+
+    try:
+        gentoo_root = portage_env.ensure_fresh_gentoo_repo(
+            overlay_root,
+            args.gentoo_repo,
+            force_sync=args.sync,
+            no_sync=args.no_sync,
+            max_age_hours=effective_max_age,
+            sync_fn=_do_sync,
+            quiet=args.as_json,
+        )
+    except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.stderr.write(f"Error syncing Gentoo Portage snapshot: {exc}\n")
+        return 1
 
     if not gentoo_root.is_dir():
         sys.stderr.write(

@@ -51,7 +51,7 @@ When unsure whether a local patch is still required or whether a package is pinn
 - **Bash scripts (`scripts/*.sh`)**: Use `set -euo pipefail`, quote all variable expansions (`"${var}"`), and keep side effects explicit.
 - **Python scripts (`scripts/*.py`)**: Use Python 3 stdlib + the system `portage` module. Use `argparse`, provide `--dry-run` for any mutating script, avoid shell injection (pass argument lists to `subprocess.run`), and keep logic factored into testable functions.
 - **Tests are required for scripts**: Every script in `scripts/` must be covered by automated tests under `scripts/tests/` (Python `test_*.py` unit tests and/or BATS `*_test.bats` end-to-end tests) and pass `./scripts/test.sh` before completion.
-- **Do not hardcode machine-specific paths or require root**: Default the upstream Gentoo tree to `<repo>/.cache/gentoo` (synced rootlessly via `scripts/sync-gentoo.py`, falling back to `/var/db/repos/gentoo`), route Portage/pkgcheck invocations through `scripts/portage_env.py` / `scripts/portage-run.py`, and keep paths overridable via CLI flags.
+- **Do not hardcode machine-specific paths or require root**: Default the upstream Gentoo tree to `<repo>/.cache/gentoo` (auto-synced rootlessly via `scripts/sync-gentoo.py` whenever `.cache/gentoo` and `/var/db/repos/gentoo` are missing or older than 24h), route Portage/pkgcheck invocations through `scripts/portage_env.py` / `scripts/portage-run.py`, and keep paths overridable via CLI flags.
 
 ## 5. Never Rely on the User to Catch Your Bugs
 

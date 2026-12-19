@@ -3,8 +3,8 @@
 
 Avoids needing root privileges (`emerge-webrsync` / `emaint sync`) or touching
 `/var/db/repos/gentoo`. Supports rsync (official Gentoo rsync mirror), shallow
-git (`gentoo-mirror/gentoo`, HTTPS with pre-built md5-cache), and tarball
-snapshots (`portage-latest.tar.xz`).
+git (`anongit.gentoo.org/git/repo/sync/gentoo.git`, HTTPS with pre-built
+md5-cache), and tarball snapshots (`portage-latest.tar.xz`).
 """
 
 from __future__ import annotations
@@ -22,20 +22,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import portage_env  # noqa: E402
 
 DEFAULT_RSYNC_URI = "rsync://rsync.gentoo.org/gentoo-portage/"
-DEFAULT_GIT_URI = "https://github.com/gentoo-mirror/gentoo.git"
+DEFAULT_GIT_URI = "https://anongit.gentoo.org/git/repo/sync/gentoo.git"
 DEFAULT_TARBALL_URI = "https://distfiles.gentoo.org/snapshots/portage-latest.tar.xz"
 SYNC_STAMP_FILE = ".matrixos-last-sync"
 
 
 def is_fresh(target: Path, max_age_hours: float) -> bool:
     """Return True if target was synced less than `max_age_hours` ago."""
-    if max_age_hours <= 0:
-        return False
-    stamp = target / SYNC_STAMP_FILE
-    if not stamp.is_file():
-        return False
-    age_seconds = time.time() - stamp.stat().st_mtime
-    return age_seconds < (max_age_hours * 3600.0)
+    return portage_env.is_gentoo_repo_fresh(target, max_age_hours)
 
 
 def _touch_stamp(target: Path) -> None:

@@ -451,19 +451,27 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--sync-gentoo",
         action="store_true",
-        help="Rootlessly refresh .cache/gentoo before checking sys-kernel/linux-firmware.",
+        help="Force-refresh .cache/gentoo before checking sys-kernel/linux-firmware.",
+    )
+    parser.add_argument(
+        "--no-sync-gentoo",
+        action="store_true",
+        help="Disable automatic rootless sync into .cache/gentoo when existing trees are > --max-age old.",
     )
     parser.add_argument(
         "--sync-method",
         choices=("auto", "rsync", "git", "tarball"),
         default="auto",
-        help="Sync transport used with --sync-gentoo (default: auto).",
+        help="Sync transport used when syncing .cache/gentoo (default: auto).",
     )
     parser.add_argument(
         "--max-age",
         type=float,
-        default=0.0,
-        help="With --sync-gentoo, skip syncing if .cache/gentoo is newer than this many hours.",
+        default=None,
+        help=(
+            f"Max Gentoo tree age in hours before auto-syncing .cache/gentoo "
+            f"(default: {portage_env.DEFAULT_GENTOO_MAX_AGE_HOURS:g}h; with --sync-gentoo defaults to 0)."
+        ),
     )
     parser.add_argument(
         "--arch",
@@ -508,25 +516,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"Error: repository directory not found: {repo_root}\n")
         return 1
 
-    gentoo_repo = args.gentoo_repo
-    if args.sync_gentoo:
-        sync_target = (
-            gentoo_repo.resolve()
-            if gentoo_repo is not None
-            else portage_env.default_local_gentoo_repo(repo_root).resolve()
+    effective_max_age = (
+        args.max_age
+        if args.max_age is not None
+        else (0.0 if args.sync_gentoo else portage_env.DEFAULT_GENTOO_MAX_AGE_HOURS)
+    )
+    # Don't hit the network during offline --tags-file tests unless --sync-gentoo was explicit.
+    no_sync = args.no_sync_gentoo or (args.tags_file is not None and not args.sync_gentoo)
+
+    def _do_sync(target: Path) -> None:
+        sync_mod = _load_sync_gentoo()
+        sync_mod.sync_gentoo_tree(
+            target,
+            method=args.sync_method,
+            max_age_hours=effective_max_age if args.sync_gentoo else 0.0,
+            quiet=args.as_json,
         )
-        try:
-            sync_mod = _load_sync_gentoo()
-            sync_mod.sync_gentoo_tree(
-                sync_target,
-                method=args.sync_method,
-                max_age_hours=args.max_age,
-                quiet=args.as_json,
-            )
-            gentoo_repo = sync_target
-        except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
-            sys.stderr.write(f"Error syncing Gentoo Portage snapshot: {exc}\n")
-            return 1
+
+    try:
+        gentoo_repo = portage_env.ensure_fresh_gentoo_repo(
+            repo_root,
+            args.gentoo_repo,
+            force_sync=args.sync_gentoo,
+            no_sync=no_sync,
+            max_age_hours=effective_max_age,
+            sync_fn=_do_sync,
+            quiet=args.as_json,
+        )
+    except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.stderr.write(f"Error syncing Gentoo Portage snapshot: {exc}\n")
+        return 1
 
     ls_remote_output: str | None = None
     if args.tags_file is not None:
