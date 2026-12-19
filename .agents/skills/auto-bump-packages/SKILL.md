@@ -14,7 +14,9 @@ description: >-
 
 Use this workflow to detect overlay packages that have newer versions in official Gentoo Portage and bump them cleanly — **completely rootless**, without `sudo`, `emerge-webrsync`, or touching `/var/db/repos/gentoo` or `/etc/portage` — while preserving only the local changes that matrixOS and OSTree actually need.
 
-## Step 1: Sync Local Portage Snapshot & Discover Outdated Packages
+## Step 1: Pre-Flight, Sync Local Portage Snapshot & Discover Outdated Packages
+
+First check `git status -s` so unrelated edits are not accidentally mixed into package bump commits.
 
 Run the upstream update checker with `--sync` from the repository root (this pulls the latest upstream Gentoo Portage snapshot rootlessly into the `.gitignore`-d `.cache/gentoo/` directory, skipping re-sync if already refreshed within the last 6 hours):
 
@@ -120,16 +122,17 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    diff -u <gentoo_ebuild> <cat>/<pkg>/<pn>-<new_ver>.ebuild
    ```
    Verify the diff contains **only** intentional matrixOS changes — no accidental regressions of upstream Gentoo fixes.
-3. **Run QA scan rootlessly** (against the freshly synced `.cache/gentoo` master repo):
+3. **Run QA scan rootlessly** (against the freshly synced `.cache/gentoo` master repo; first run warms `.cache/xdg-cache/`):
    ```bash
    ./scripts/portage-run.py -- pkgcheck scan --repo matrixos <cat>/<pkg>
    ```
-   Fix any errors or actionable warnings (missing Manifest entries, unreferenced files, EAPI/eclass issues).
+   Fix any errors or warnings introduced by the bump (`Manifest` mismatches, `UnusedFiles`, missing `${FILESDIR}`, broken deps/EAPI/eclass issues) without churning unrelated upstream Gentoo style notices.
 4. **Optional patch-apply sanity check (`prepare`)** (recommended when a bumped package carries local `eapply`/`PATCHES` patches):
    ```bash
    ./scripts/portage-run.py -- ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild clean prepare clean
    ```
    Unpacks sources and applies all patches inside `.cache/tmp/` completely rootless to prove patches still apply cleanly against the new upstream release!
+   Note: `git rm`/`git add` (writing `.git/index.lock`), `--sync`, and fetching uncached distfiles during `manifest` may require running outside a restricted sandbox with user approval, while still requiring zero root credentials.
 5. **Summarize clearly**:
    - List each bumped package (`old_ver -> new_ver`), which superseded old ebuilds and stale `files/` entries were cleaned up, which local patches were preserved, which obsolete workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
    - Only commit if the user asked to commit (one focused commit per package: `<cat>/<pkg>: version bump to <ver>`); never `git push` unless explicitly instructed.
