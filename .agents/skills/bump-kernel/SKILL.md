@@ -66,9 +66,9 @@ Execute `scripts/bump-kernel.sh` from the repository root with the target Portag
 
 What this does:
 - Validates `<new_ver>` via `portage.versions.ververify`, verifies all four `*.skel` templates exist, and refuses to overwrite an existing `<pkg>-<new_ver>.ebuild` unless `--force` is passed.
-- Copies each `*.skel` to `<pkg>-<new_ver>.ebuild`, runs `git add`, invokes `./scripts/portage-run.py -- ebuild <ebuild> manifest` (downloading `matrixos-<new_ver>.tar.gz` into `.cache/distfiles/` rootlessly), and stages the updated `Manifest` files.
-- If you updated `matrixos-initramfs.skel` in Step 2, stage it (`git add sys-kernel/matrixos-initramfs/matrixos-initramfs.skel`) before `bump-kernel.sh` so its updated `MISC` hash is included in `sys-kernel/matrixos-initramfs/Manifest`.
-- **Sandbox note**: Because this step both fetches the upstream tarball over HTTPS and writes `.git/index.lock` (`git add`), run it outside a restricted sandbox with user approval (still zero root credentials needed).
+- Copies each `*.skel` to `<pkg>-<new_ver>.ebuild` and invokes `./scripts/portage-run.py -- ebuild <ebuild> manifest` (downloading `matrixos-<new_ver>.tar.gz` into `.cache/distfiles/` rootlessly). Changes stay unstaged in the working tree by default (pass `--stage` only if you want `git add`).
+- If you updated `matrixos-initramfs.skel` in Step 2, `bump-kernel.sh` automatically copies the updated template and refreshes its `MISC` hash in `sys-kernel/matrixos-initramfs/Manifest`.
+- **Sandbox note**: Fetching an uncached upstream tarball over HTTPS requires network access (no root or `.git/` writes needed).
 
 ## Step 4: Verify Quartet Lockstep, Manifests & `pkgcheck`
 
@@ -79,7 +79,7 @@ What this does:
    git status -s
    ```
    Confirm:
-   - All four packages have `<pn>-<new_ver>.ebuild` staged.
+   - All four packages have `<pn>-<new_ver>.ebuild` created in the working tree.
    - `sys-kernel/matrixos-kernel/Manifest` contains the `DIST matrixos-<new_ver>.tar.gz` entry and `EBUILD` hash.
    - `*.skel` templates were only modified if intentionally updated (e.g., `linux-firmware` floor in Step 2).
 

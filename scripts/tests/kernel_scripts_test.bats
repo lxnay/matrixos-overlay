@@ -56,7 +56,7 @@ teardown() {
     [[ "${output}" == *"<to_ver>"* ]]
 }
 
-@test "bump-kernel.sh creates all four kernel quartet ebuilds and regenerates manifests" {
+@test "bump-kernel.sh creates all four kernel quartet ebuilds and regenerates manifests without staging by default" {
     run bash -c "cd '${TEST_REPO}' && '${REPO_ROOT}/scripts/bump-kernel.sh' 7.3.11"
     [ "${status}" -eq 0 ]
 
@@ -72,6 +72,16 @@ teardown() {
 
     # Mock ebuild should have been invoked 4 times (once per quartet package)
     [ "$(wc -l < "${EBUILD_LOG}")" -eq 4 ]
+    # Default mode does not touch git index
+    [ -z "$(git -C "${TEST_REPO}" diff --cached --name-only)" ]
+}
+
+@test "bump-kernel.sh --stage stages new ebuilds and updated manifests in git" {
+    run bash -c "cd '${TEST_REPO}' && '${REPO_ROOT}/scripts/bump-kernel.sh' --stage 7.3.11"
+    [ "${status}" -eq 0 ]
+    staged="$(git -C "${TEST_REPO}" diff --cached --name-only)"
+    [[ "${staged}" == *"sys-kernel/matrixos-kernel/matrixos-kernel-7.3.11.ebuild"* ]]
+    [[ "${staged}" == *"sys-kernel/matrixos-kernel/Manifest"* ]]
 }
 
 @test "bump-kernel.sh rejects invalid version or already-existing version without --force" {
@@ -95,7 +105,7 @@ teardown() {
     [ ! -f "${EBUILD_LOG}" ]
 }
 
-@test "clean-kernel.sh keeps latest 3 kernel versions and updates manifests in git" {
+@test "clean-kernel.sh keeps latest 3 kernel versions and updates manifests without touching git index" {
     run "${REPO_ROOT}/scripts/clean-kernel.sh" --repo "${TEST_REPO}"
     [ "${status}" -eq 0 ]
 
@@ -115,6 +125,7 @@ teardown() {
     done
 
     [ "$(wc -l < "${EBUILD_LOG}")" -eq 4 ]
+    [ -z "$(git -C "${TEST_REPO}" diff --cached --name-only)" ]
 }
 
 @test "clean-kernel.sh fails on nonexistent explicit version" {

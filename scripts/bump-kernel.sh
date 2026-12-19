@@ -2,6 +2,7 @@
 set -euo pipefail
 
 force=0
+stage=0
 to_ver=""
 
 while [ $# -gt 0 ]; do
@@ -10,13 +11,17 @@ while [ $# -gt 0 ]; do
 			force=1
 			shift
 			;;
+		--stage)
+			stage=1
+			shift
+			;;
 		-h|--help)
-			echo "Usage: ${0} [--force] <to_ver>"
+			echo "Usage: ${0} [--force] [--stage] <to_ver>"
 			exit 0
 			;;
 		-*)
 			echo "Error: unknown option: ${1}" >&2
-			echo "Usage: ${0} [--force] <to_ver>" >&2
+			echo "Usage: ${0} [--force] [--stage] <to_ver>" >&2
 			exit 1
 			;;
 		*)
@@ -70,7 +75,8 @@ for pkg in "${packages[@]}"; do
 	skel="${pkg}/${pn}.skel"
 	to_ebuild="${pkg}/${pn}-${to_ver}.ebuild"
 	cp "${skel}" "${to_ebuild}"
-	git add "${to_ebuild}"
 	"${script_dir}/portage-run.py" --repo "${repo_root}" -- ebuild "${to_ebuild}" manifest
-	git add -u "${pkg}"
+	if [ "${stage}" -eq 1 ]; then
+		git add -- "${to_ebuild}" "${pkg}/Manifest"
+	fi
 done

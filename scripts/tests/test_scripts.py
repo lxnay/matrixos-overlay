@@ -228,7 +228,7 @@ class CleanKernelTests(unittest.TestCase):
             self.assertTrue((root / "sys-kernel/matrixos-kernel/matrixos-kernel-7.0.9.ebuild").exists())
             self.assertTrue((root / "sys-kernel/matrixos-kernel/files/7.0.9-hotfixes").exists())
 
-            # Real execution with mocked ebuild binary verifies manifest regen once per pkg
+            # Default execution leaves git index untouched (working-tree-only)
             fake_bin = tmp_path / "bin"
             log_file = tmp_path / "ebuild.log"
             _make_fake_ebuild_bin(fake_bin, log_file)
@@ -258,7 +258,38 @@ class CleanKernelTests(unittest.TestCase):
             self.assertEqual(len(calls), 4)
             self.assertTrue(all(line.endswith(" manifest") for line in calls))
 
-            # Manifest updates must be staged in git
+            # Default mode must NOT stage anything in git
+            staged = subprocess.run(
+                ["git", "diff", "--cached", "--name-only"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.splitlines()
+            self.assertEqual(staged, [])
+
+    def test_stage_flag_stages_removals_and_manifests_in_git(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            root = tmp_path / "repo"
+            root.mkdir()
+            self._create_kernel_repo(root, init_git=True)
+
+            fake_bin = tmp_path / "bin"
+            log_file = tmp_path / "ebuild.log"
+            _make_fake_ebuild_bin(fake_bin, log_file)
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{fake_bin}:{old_path}"
+            try:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = clean_kernel.main(
+                        ["--repo", str(root), "--keep", "3", "--prune-files", "--stage"]
+                    )
+            finally:
+                os.environ["PATH"] = old_path
+
+            self.assertEqual(rc, 0)
             staged = subprocess.run(
                 ["git", "diff", "--cached", "--name-only"],
                 cwd=root,

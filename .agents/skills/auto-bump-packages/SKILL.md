@@ -103,11 +103,11 @@ Stop and ask the user interactively whenever:
    - Annotate each non-obvious local change with `# matrixOS: <short reason>`.
    - If the overlay previously carried a local `-rN` revision above an identical upstream version, reset to the new upstream `PVR` unless the overlay needs to outrank an identical upstream `PVR`.
 4. **Clean up superseded old ebuilds**:
-   - Unless an older ebuild in `<cat>/<pkg>/` is explicitly pinned in `../matrixos/build/seeders/*/portage/`, serves a distinct `SLOT`, or the user explicitly asked to retain it, **remove superseded older `.ebuild` files** in the same `SLOT` via `git rm <cat>/<pkg>/<pn>-<old_ver>.ebuild` so the overlay stays minimal and doesn't accumulate stale ebuilds.
+   - Unless an older ebuild in `<cat>/<pkg>/` is explicitly pinned in `../matrixos/build/seeders/*/portage/`, serves a distinct `SLOT`, or the user explicitly asked to retain it, **remove superseded older `.ebuild` files** in the same `SLOT` from the working tree (`rm <cat>/<pkg>/<pn>-<old_ver>.ebuild`) so the overlay stays minimal and doesn't accumulate stale ebuilds (leaving `.git/` untouched until the final commit step).
    - If the new upstream version is `~amd64` and an older `amd64` stable version is still needed alongside it (check `../matrixos/build/seeders/*/portage/package.accept_keywords/`), ask the user whether to stabilize `KEYWORDS` on the new version or retain the previous stable ebuild.
 5. **Verify `${FILESDIR}` references & prune stale `files/`**:
    - After removing superseded ebuilds, confirm every `${FILESDIR}/...` path referenced by any remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
-   - Remove stale upstream patches/files under `files/` that are no longer referenced by any remaining `.ebuild` via `git rm` (confirming with the user first if an unreferenced file looks matrixOS-specific).
+   - Remove stale upstream patches/files under `files/` that are no longer referenced by any remaining `.ebuild` (`rm`), confirming with the user first if an unreferenced file looks matrixOS-specific.
 
 ## Step 5: Regenerate Manifest & Verify (Rootless)
 
@@ -132,7 +132,7 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    ./scripts/portage-run.py -- ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild clean prepare clean
    ```
    Unpacks sources and applies all patches inside `.cache/tmp/` completely rootless to prove patches still apply cleanly against the new upstream release!
-   Note: `git rm`/`git add` (writing `.git/index.lock`), `--sync`, and fetching uncached distfiles during `manifest` may require running outside a restricted sandbox with user approval, while still requiring zero root credentials.
+   Note: `--sync` and fetching uncached distfiles during `manifest` require network access (still zero root credentials or `.git/` writes needed until committing).
 5. **Summarize clearly**:
    - List each bumped package (`old_ver -> new_ver`), which superseded old ebuilds and stale `files/` entries were cleaned up, which local patches were preserved, which obsolete workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
    - Only commit if the user asked to commit (one focused commit per package: `<cat>/<pkg>: version bump to <ver>`); never `git push` unless explicitly instructed.

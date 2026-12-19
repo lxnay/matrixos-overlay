@@ -59,8 +59,7 @@ Run the cleanup script:
 ```
 
 Execution notes:
-- **No root required**: `clean-kernel.py` automatically builds a rootless Portage environment under `.cache/` (`DISTDIR`, `PORTAGE_TMPDIR`, `PORTAGE_CONFIGROOT`) and runs `ebuild <latest-remaining-ebuild> manifest` once per modified package. Existing `DIST` hashes for kept ebuilds are preserved offline without re-downloading.
-- **Git index lock in sandboxes**: Because the script invokes `git rm` and `git add` (writing `.git/index.lock`), sandboxed agent environments that mount `.git/` read-only will fail on `index.lock`; run this single mutating step outside the sandbox with user approval rather than dropping `--git` or partially deleting files.
+- **No root or `.git/` writes required**: `clean-kernel.py` edits working-tree files directly, automatically builds a rootless Portage environment under `.cache/` (`DISTDIR`, `PORTAGE_TMPDIR`, `PORTAGE_CONFIGROOT`), and runs `ebuild <latest-remaining-ebuild> manifest` once per modified package. Existing `DIST` hashes for kept ebuilds are preserved offline without re-downloading. Pass `--stage` only if you explicitly want `git rm` / `git add` auto-staging.
 - **Manifest failure**: If `ebuild ... manifest` fails because a distfile for a kept ebuild is missing from `Manifest` and needs network access, report it clearly or run with network access.
 
 ## Step 4: Verify Quartet Lockstep, Manifests & `pkgcheck`
@@ -70,7 +69,7 @@ Run all verification checks after cleanup:
 1. **Verify kept ebuilds, untouched `*.skel` templates, and regenerated `Manifest`s**:
    ```bash
    ls -1 sys-kernel/matrixos-{kernel,initramfs,kconfig}/*.{ebuild,skel} virtual/dist-kernel/*.{ebuild,skel}
-   git diff --cached --shortstat
+   git diff --shortstat
    ```
    Confirm:
    - All four packages keep the exact same base `PV` set.
@@ -95,6 +94,6 @@ Run all verification checks after cleanup:
 
 ## Step 5: Report, Commit & Push Policy
 
-- Summarize: kept versions, count of removed ebuilds and pruned `files/` entries, staged diff stat, and `pkgcheck` outcome (explicitly distinguishing zero cleanup regressions from any pre-existing `.skel` notices).
-- **Commit** only when requested by the user (focused commit message: `sys-kernel: prune old kernel ebuilds, keep latest <N>`), verifying `git status -s` shows only the intended kernel cleanup files staged.
+- Summarize: kept versions, count of removed ebuilds and pruned `files/` entries, diff stat, and `pkgcheck` outcome (explicitly distinguishing zero cleanup regressions from any pre-existing `.skel` notices).
+- **Commit** only when requested by the user (stage the touched kernel quartet directories and commit with: `sys-kernel: prune old kernel ebuilds, keep latest <N>`), verifying `git status -s` shows only the intended kernel cleanup files.
 - **Push** (`git push`) only when explicitly instructed by the user.

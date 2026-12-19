@@ -438,9 +438,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Show what would be kept/removed without modifying files or git state.",
     )
     parser.add_argument(
+        "--stage",
+        action="store_true",
+        help="Stage removals and updated Manifests in git (via git rm / git add). By default, only working-tree files are modified.",
+    )
+    parser.add_argument(
         "--no-git",
         action="store_true",
-        help="Remove files directly on disk without running git rm / git add.",
+        help="Do not touch git index (default behavior; kept for compatibility).",
     )
     parser.add_argument(
         "--no-manifest",
@@ -502,7 +507,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{', '.join(kept_pvs) if kept_pvs else '(none)'}\n"
         )
 
-    use_git = (not args.no_git) and (repo_root / ".git").exists()
+    use_git = args.stage and (not args.no_git) and (repo_root / ".git").exists()
     return execute_plans(
         repo_root,
         plans,
