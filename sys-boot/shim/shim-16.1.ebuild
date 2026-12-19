@@ -3,6 +3,7 @@
 
 EAPI=8
 
+RPM_COMPRESS_TYPE=zstd
 inherit rpm secureboot
 
 FEDORA_PR=5
@@ -15,7 +16,8 @@ SRC_URI="amd64? ( https://kojipkgs.fedoraproject.org/packages/shim/${PV}/${FEDOR
 		arm64? ( https://kojipkgs.fedoraproject.org/packages/shim/${PV}/${FEDORA_PR}/aarch64/shim-aa64-${PV}-${FEDORA_PR}.aarch64.rpm )"
 S="${WORKDIR}/usr/lib/efi/shim/${PV}-${FEDORA_PR}/EFI"
 
-DEPEND=">=sys-boot/grub-2.14[sbat4]"
+# matrixOS: guarantee grub >= 2.14 (SBAT 4+ in 2.14-r1+, native SBAT 6 in 2.16+)
+DEPEND=">=sys-boot/grub-2.14"
 LICENSE="BSD"
 SLOT="0"
 KEYWORDS="amd64 arm64 x86"
