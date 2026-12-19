@@ -30,6 +30,9 @@ except ImportError as exc:
     )
     sys.exit(1)
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import portage_env  # noqa: E402
+
 DEFAULT_KERNEL_PACKAGES: tuple[str, ...] = (
     "sys-kernel/matrixos-kernel",
     "sys-kernel/matrixos-initramfs",
@@ -304,10 +307,12 @@ def execute_plans(
     prune_files: bool,
     use_git: bool,
     regen_manifest: bool,
+    gentoo_repo: Path | None = None,
 ) -> int:
     """Execute (or preview) the computed cleanup plans."""
     total_removed = 0
     total_orphans_pruned = 0
+    manifest_env: dict[str, str] | None = None
 
     for plan in plans:
         print(f"==> {plan.pkg}")
@@ -359,10 +364,15 @@ def execute_plans(
                 files_dir.rmdir()
 
         if regen_manifest and plan.keep:
+            if manifest_env is None:
+                manifest_env = portage_env.prepare_rootless_env(
+                    repo_root, gentoo_repo
+                )
             newest_ebuild = plan.keep[0].path
             subprocess.run(
                 ["ebuild", str(newest_ebuild), "manifest"],
                 cwd=repo_root,
+                env=manifest_env,
                 check=True,
             )
             manifest_path = repo_root / plan.pkg / "Manifest"
@@ -444,6 +454,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=f"Path to the matrixos-overlay repository (default: {default_repo}).",
     )
     parser.add_argument(
+        "--gentoo-repo",
+        type=Path,
+        default=None,
+        help="Optional path to upstream Gentoo Portage tree (default: .cache/gentoo or /var/db/repos/gentoo).",
+    )
+    parser.add_argument(
         "--packages",
         nargs="+",
         default=list(DEFAULT_KERNEL_PACKAGES),
@@ -494,6 +510,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prune_files=args.prune_files,
         use_git=use_git,
         regen_manifest=not args.no_manifest,
+        gentoo_repo=args.gentoo_repo,
     )
 
 

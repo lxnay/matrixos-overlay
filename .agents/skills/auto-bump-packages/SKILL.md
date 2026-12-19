@@ -12,23 +12,25 @@ description: >-
 
 # Auto-Bump Overlay Packages from Upstream Gentoo
 
-Use this workflow to detect overlay packages that have newer versions in official Gentoo Portage (`/var/db/repos/gentoo`) and bump them cleanly while preserving only the local changes that matrixOS and OSTree actually need.
+Use this workflow to detect overlay packages that have newer versions in official Gentoo Portage and bump them cleanly — **completely rootless**, without `sudo`, `emerge-webrsync`, or touching `/var/db/repos/gentoo` or `/etc/portage` — while preserving only the local changes that matrixOS and OSTree actually need.
 
-## Step 1: Discover Outdated Packages
+## Step 1: Sync Local Portage Snapshot & Discover Outdated Packages
 
-Run the upstream update checker in JSON mode from the repository root:
+Run the upstream update checker with `--sync` from the repository root (this pulls the latest upstream Gentoo Portage snapshot rootlessly into the `.gitignore`-d `.cache/gentoo/` directory, skipping re-sync if already refreshed within the last 6 hours):
 
 ```bash
-./scripts/check-upstream-updates.py --json
+./scripts/check-upstream-updates.py --sync --max-age 6 --json
 ```
 
 Useful flags:
+- `--sync` / `--sync-method auto|rsync|git|tarball` — refresh `.cache/gentoo/` rootlessly (requires network access; run outside sandbox if needed). Omit `--sync` when working offline against an already-synced `.cache/gentoo/` (or `/var/db/repos/gentoo` fallback).
 - `--stable-only` — restrict to stable `amd64` upstream versions (skipping `~amd64`).
 - `<cat>/<pkg> ...` — limit the check to specific package(s) requested by the user.
 - `--all` — also inspect `up_to_date` and `ahead` packages (useful for auditing whether temporary overrides can now be dropped).
 
 Notes:
 - `virtual/dist-kernel` is intentionally excluded; kernel bumps are handled in lockstep via `./scripts/bump-kernel.sh`.
+- Always use the `gentoo_repo`, `gentoo_ebuild`, and `gentoo_base_ebuild` paths emitted by the JSON output (which point into `.cache/gentoo/`), rather than hardcoding `/var/db/repos/gentoo`.
 - If the user did not specify which packages to bump, present the outdated summary table (`./scripts/check-upstream-updates.py`) and confirm scope before modifying multiple risky/major-version packages at once.
 
 ## Step 2: Extract the Exact Local Delta & Gather matrixOS Context
@@ -48,7 +50,7 @@ For each target package `<cat>/<pkg>`:
      This isolates the exact matrixOS delta from upstream Gentoo.
    - If `gentoo_base_ebuild` is null (upstream removed the old version): diff `<gentoo_ebuild>` against `<overlay_ebuild>` AND inspect `git log -p -- <cat>/<pkg>` to separate matrixOS edits from upstream Gentoo churn.
 3. **Inspect `files/` deltas**:
-   - Check `overlay_only_files`, `gentoo_only_files`, and `diff -u` on any `shared_files` that differ between the overlay and `/var/db/repos/gentoo/<cat>/<pkg>/files/`.
+   - Check `overlay_only_files`, `gentoo_only_files`, and `diff -u` on any `shared_files` that differ between the overlay and `<gentoo_repo>/<cat>/<pkg>/files/`.
 4. **Consult matrixOS documentation and seeder configuration**:
    - Read [references/matrixos-overrides.md](./references/matrixos-overrides.md) for the known classification of overrides in this overlay.
    - Check the companion `matrixos` repository (locally at `../matrixos` if available, otherwise `https://github.com/lxnay/matrixos`):
@@ -92,7 +94,7 @@ Stop and ask the user interactively whenever:
 
 1. **Start from upstream**: Copy `<gentoo_ebuild>` to `<cat>/<pkg>/<pn>-<new_ver>.ebuild` rather than patching the old overlay ebuild forward — this ensures all upstream Gentoo fixes, EAPI/eclass updates, and dependency updates are inherited cleanly.
 2. **Sync upstream `files/` and `metadata.xml`**:
-   - Copy any files referenced by `<gentoo_ebuild>` from `/var/db/repos/gentoo/<cat>/<pkg>/files/` into `<cat>/<pkg>/files/` (do NOT overwrite matrixOS-owned files).
+   - Copy any files referenced by `<gentoo_ebuild>` from `<gentoo_repo>/<cat>/<pkg>/files/` into `<cat>/<pkg>/files/` (do NOT overwrite matrixOS-owned files).
    - Sync `metadata.xml` from upstream if new USE flags were added (preserving any matrixOS custom USE flag descriptions like `sbat4`).
 3. **Re-apply KEEP hunks**:
    - Apply only the required matrixOS/OSTree/branding edits to the new ebuild.
@@ -105,26 +107,29 @@ Stop and ask the user interactively whenever:
    - After removing superseded ebuilds, confirm every `${FILESDIR}/...` path referenced by any remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
    - Remove stale upstream patches/files under `files/` that are no longer referenced by any remaining `.ebuild` via `git rm` (confirming with the user first if an unreferenced file looks matrixOS-specific).
 
-## Step 5: Regenerate Manifest & Verify
+## Step 5: Regenerate Manifest & Verify (Rootless)
 
-Run these checks for every bumped package:
+Run these checks for every bumped package via `./scripts/portage-run.py` (uses `.cache/{gentoo,distfiles,tmp,portage-config,pkgcore-config}` with no root credentials needed):
 
-1. **Regenerate Manifest** (note: fetching new upstream distfiles may require network access; run outside the sandbox if needed or report clearly if blocked):
+1. **Regenerate Manifest** (downloads any missing distfiles into `.cache/distfiles/`; if network access is blocked by the sandbox, re-run outside sandbox with user permission or report clearly):
    ```bash
-   ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild manifest
+   ./scripts/portage-run.py -- ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild manifest
    ```
 2. **Audit the final upstream delta**:
    ```bash
-   diff -u /var/db/repos/gentoo/<cat>/<pkg>/<pn>-<new_ver>.ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild
+   diff -u <gentoo_ebuild> <cat>/<pkg>/<pn>-<new_ver>.ebuild
    ```
    Verify the diff contains **only** intentional matrixOS changes — no accidental regressions of upstream Gentoo fixes.
-3. **Run QA scan**:
+3. **Run QA scan rootlessly** (against the freshly synced `.cache/gentoo` master repo):
    ```bash
-   pkgcheck scan --repo . <cat>/<pkg>
+   ./scripts/portage-run.py -- pkgcheck scan --repo matrixos <cat>/<pkg>
    ```
    Fix any errors or actionable warnings (missing Manifest entries, unreferenced files, EAPI/eclass issues).
-4. **Optional build/prepare sanity check** (only if requested by the user or if a patch rebase is non-trivial):
-   - Note that `ebuild ... prepare` may require root/portage permissions and distfiles; ask or report if not runnable in the current environment.
+4. **Optional patch-apply sanity check (`prepare`)** (recommended when a bumped package carries local `eapply`/`PATCHES` patches):
+   ```bash
+   ./scripts/portage-run.py -- ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild clean prepare clean
+   ```
+   Unpacks sources and applies all patches inside `.cache/tmp/` completely rootless to prove patches still apply cleanly against the new upstream release!
 5. **Summarize clearly**:
    - List each bumped package (`old_ver -> new_ver`), which superseded old ebuilds and stale `files/` entries were cleaned up, which local patches were preserved, which obsolete workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
    - Only commit if the user asked to commit (one focused commit per package: `<cat>/<pkg>: version bump to <ver>`); never `git push` unless explicitly instructed.

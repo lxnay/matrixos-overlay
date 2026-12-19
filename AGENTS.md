@@ -10,26 +10,27 @@ Packages in this overlay fall into three categories:
 
 - **Kernel quartet (lockstep)** — `sys-kernel/matrixos-kernel`, `sys-kernel/matrixos-initramfs`, `sys-kernel/matrixos-kconfig`, and `virtual/dist-kernel`. Versioned together from `*.skel` templates via `scripts/bump-kernel.sh` and pruned via `scripts/clean-kernel.sh` (`scripts/clean-kernel.py`).
 - **matrixOS-native packages** — Packages unique to matrixOS (not in `::gentoo`), e.g. `acct-group/sudoers-config`, `acct-user/matrixos-*`, `app-admin/flatpak-remotes`, `app-admin/vector`, `gnome-base/dconf-setup`, `sys-apps/coolercontrold`, `sys-boot/matrixos-artwork-*`, `sys-power/asusctl`, `virtual/matrixos-*`, `x11-themes/matrixos-artwork-gnome`.
-- **Upstream Gentoo overrides** — Packages that also exist in `::gentoo` (`/var/db/repos/gentoo`) and are overridden here for OSTree compatibility, matrixOS branding/defaults, SecureBoot/SBAT integration, kernel integration, or temporary upstream bug workarounds.
+- **Upstream Gentoo overrides** — Packages that also exist in `::gentoo` (synced rootlessly into `.cache/gentoo/` via `scripts/sync-gentoo.py`, falling back to `/var/db/repos/gentoo`) and are overridden here for OSTree compatibility, matrixOS branding/defaults, SecureBoot/SBAT integration, kernel integration, or temporary upstream bug workarounds.
 
 Other top-level directories:
 
-- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`, `test.sh`) and their tests (`scripts/tests/`).
+- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`, `sync-gentoo.py`, `portage_env.py`, `portage-run.py`, `test.sh`) and their tests (`scripts/tests/`).
 - `.agents/skills/` — Workspace agent skills (`auto-bump-packages`, `clean-old-kernels`).
+- `.cache/` — Gitignored rootless workspace (`gentoo/`, `distfiles/`, `tmp/`, `portage-config/`, `pkgcore-config/`, `xdg-cache/`, `vdb/`) used so syncing Portage, running `ebuild ... manifest`/`prepare`, and running `pkgcheck` never require root credentials.
 - `metadata/`, `profiles/` — Portage repository metadata (`layout.conf`, `repo_name`).
 
 **Boundaries:**
 - Never read, copy, or commit secrets/signing keys from the host or `../matrixos/private/`.
-- Never modify `/var/db/repos/gentoo` or `/etc/portage`; treat the local Gentoo Portage tree as a read-only upstream reference.
+- Never modify `/var/db/repos/gentoo`, `/var/cache/distfiles`, or `/etc/portage`; use the rootless `.cache/` workspace (`scripts/sync-gentoo.py`, `scripts/portage-run.py`) instead of requiring root or `emerge-webrsync`.
 
 ## 2. Gentoo & Portage Overlay Guardrails
 
-- **Manifests are required**: `metadata/layout.conf` uses full (thick) manifests (`EBUILD`, `AUX`, `MISC`, `DIST`). Every change that adds, edits, or removes an `.ebuild` or a file under `files/` **must** update that package's `Manifest` via `ebuild <path-to-ebuild> manifest`.
+- **Manifests are required (rootless)**: `metadata/layout.conf` uses full (thick) manifests (`EBUILD`, `AUX`, `MISC`, `DIST`). Every change that adds, edits, or removes an `.ebuild` or a file under `files/` **must** update that package's `Manifest` via `./scripts/portage-run.py -- ebuild <path-to-ebuild> manifest` (runs rootless using `.cache/distfiles/` and `.cache/gentoo/`).
 - **Portage version comparison**: Always use `portage.versions` (`vercmp`, `pkgsplit`, `catpkgsplit`) to rank or compare ebuild versions — never naive string or SemVer sorting (e.g. `7.3.10 > 7.3.8`, `7.3.1 > 7.3`, `_pN`/`_rcN`/`-rN` suffixes).
 - **Annotate local changes**: When overriding an upstream Gentoo ebuild, mark matrixOS-specific edits with `# matrixOS: <reason>` comments so future version bumps can immediately distinguish intentional changes from upstream drift.
 - **Keep the overlay minimal**: If an override only existed as a temporary workaround for an upstream Gentoo bug (e.g. `vala_setup` called in `pkg_setup` instead of `src_prepare`, missing `BDEPEND`, or a version ahead of Gentoo) and upstream has fixed or caught up with it, prefer removing the package from the overlay (confirming with the user if unsure and checking `../matrixos/build/seeders/*/portage/package.mask/`).
 - **Kernel quartet lockstep**: `virtual/dist-kernel` is owned by the matrixOS kernel pipeline — **never** bump it from upstream `::gentoo`. Always keep `sys-kernel/matrixos-{kernel,initramfs,kconfig}` and `virtual/dist-kernel` aligned.
-- **`files/` & old-ebuild hygiene**: When bumping an overridden package to a new upstream version, remove superseded older `.ebuild` files in the same `SLOT` (unless pinned in `../matrixos/build/seeders/*/portage/` or explicitly kept), sync any new upstream files needed from `/var/db/repos/gentoo/<cat>/<pkg>/files/`, preserve matrixOS-specific files/patches, verify every `${FILESDIR}` reference in remaining ebuilds resolves, and remove unreferenced stale upstream patches.
+- **`files/` & old-ebuild hygiene**: When bumping an overridden package to a new upstream version, remove superseded older `.ebuild` files in the same `SLOT` (unless pinned in `../matrixos/build/seeders/*/portage/` or explicitly kept), sync any new upstream files needed from `<gentoo_repo>/<cat>/<pkg>/files/` (`.cache/gentoo/`), preserve matrixOS-specific files/patches, verify every `${FILESDIR}` reference in remaining ebuilds resolves, and remove unreferenced stale upstream patches.
 - **Target architecture**: matrixOS targets `amd64` (`x86-64-v3`). Watch `KEYWORDS` when bumping from upstream (some packages are stabilized to `amd64` here or rely on `../matrixos/build/seeders/*/portage/package.accept_keywords/`).
 
 ## 3. matrixOS / OSTree Invariants
@@ -50,7 +51,7 @@ When unsure whether a local patch is still required or whether a package is pinn
 - **Bash scripts (`scripts/*.sh`)**: Use `set -euo pipefail`, quote all variable expansions (`"${var}"`), and keep side effects explicit.
 - **Python scripts (`scripts/*.py`)**: Use Python 3 stdlib + the system `portage` module. Use `argparse`, provide `--dry-run` for any mutating script, avoid shell injection (pass argument lists to `subprocess.run`), and keep logic factored into testable functions.
 - **Tests are required for scripts**: Every script in `scripts/` must be covered by automated tests under `scripts/tests/` (Python `test_*.py` unit tests and/or BATS `*_test.bats` end-to-end tests) and pass `./scripts/test.sh` before completion.
-- **Do not hardcode machine-specific paths** without CLI overrides (default Gentoo tree to `/var/db/repos/gentoo` and repo root relative to the script, both overridable via flags).
+- **Do not hardcode machine-specific paths or require root**: Default the upstream Gentoo tree to `<repo>/.cache/gentoo` (synced rootlessly via `scripts/sync-gentoo.py`, falling back to `/var/db/repos/gentoo`), route Portage/pkgcheck invocations through `scripts/portage_env.py` / `scripts/portage-run.py`, and keep paths overridable via CLI flags.
 
 ## 5. Never Rely on the User to Catch Your Bugs
 
@@ -80,21 +81,27 @@ Before declaring any change done or committing it, review your own diff line by 
 Run all applicable checks after your final edit:
 
 ```bash
-# Regenerate Manifest for any touched package
-ebuild <category>/<pkg>/<pkg>-<ver>.ebuild manifest
+# Sync upstream Gentoo Portage snapshot rootlessly into .cache/gentoo/
+./scripts/sync-gentoo.py
 
-# QA scan on touched packages (or whole repo)
-pkgcheck scan --repo . <category>/<pkg>
+# Regenerate Manifest rootlessly for any touched package
+./scripts/portage-run.py -- ebuild <category>/<pkg>/<pkg>-<ver>.ebuild manifest
+
+# Optional: test unpack + patch application rootlessly in .cache/tmp/
+./scripts/portage-run.py -- ebuild <category>/<pkg>/<pkg>-<ver>.ebuild clean prepare clean
+
+# QA scan rootlessly on touched packages (or whole repo)
+./scripts/portage-run.py -- pkgcheck scan --repo matrixos <category>/<pkg>
 
 # Run all script tests (bash -n, Python unit tests, BATS tests)
 ./scripts/test.sh
 
 # Dry-run maintenance scripts before running them for real
 ./scripts/clean-kernel.sh --dry-run
-./scripts/check-upstream-updates.py
+./scripts/check-upstream-updates.py --sync --max-age 6
 ```
 
-Note: `ebuild <ebuild> manifest` may require network access if a newly added ebuild references distfiles not yet cached locally or present in `Manifest`. Report any environment/network limitations transparently rather than glossing over skipped checks.
+Note: syncing `.cache/gentoo/` or fetching uncached distfiles during `ebuild ... manifest` requires network access (no root required). Report any environment/network limitations transparently rather than glossing over skipped checks.
 
 ## 8. Git & Commit Hygiene
 

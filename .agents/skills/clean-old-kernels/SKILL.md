@@ -48,7 +48,7 @@ Run the cleanup script:
 ```
 
 Notes:
-- The script uses `git rm` for tracked files, runs `ebuild <latest-remaining-ebuild> manifest` once per modified package, and stages the updated `Manifest` with `git add`.
+- The script runs completely rootless: it uses `git rm` for tracked files, configures a local rootless Portage environment under `.cache/`, runs `ebuild <latest-remaining-ebuild> manifest` once per modified package, and stages the updated `Manifest` with `git add`.
 - If `ebuild ... manifest` fails because a distfile for a kept ebuild is missing locally and requires network access, report the limitation clearly or re-run outside the sandbox with user permission.
 
 ## Step 4: Verify Quartet Lockstep & QA
@@ -64,9 +64,9 @@ After cleanup completes, run all verification checks:
    - All four packages have the exact same kept base versions (`PV`).
    - All four `*.skel` templates are untouched.
    - No dangling `${FILESDIR}` references remain in kept ebuilds.
-2. **Run `pkgcheck` QA scan**:
+2. **Run `pkgcheck` QA scan (rootless)**:
    ```bash
-   pkgcheck scan --repo . sys-kernel/matrixos-kernel sys-kernel/matrixos-initramfs sys-kernel/matrixos-kconfig virtual/dist-kernel
+   ./scripts/portage-run.py -- pkgcheck scan --repo matrixos sys-kernel/matrixos-kernel sys-kernel/matrixos-initramfs sys-kernel/matrixos-kconfig virtual/dist-kernel
    ```
 3. **Run script test suite** (if any script was touched):
    ```bash

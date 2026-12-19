@@ -2,7 +2,7 @@
 
 Catalog of packages in `matrixos-overlay` that override `::gentoo`, why each override exists, and how to handle them during upstream bumps.
 
-> Always re-verify against live `git log`, `diff -u` with `/var/db/repos/gentoo`, and `../matrixos/build/seeders/*/portage/` (or `github.com/lxnay/matrixos`) because upstream Gentoo and matrixOS evolve over time.
+> Always re-verify against live `git log`, `diff -u` with the synced upstream Gentoo snapshot (`.cache/gentoo/`), and `../matrixos/build/seeders/*/portage/` (or `github.com/lxnay/matrixos`) because upstream Gentoo and matrixOS evolve over time.
 
 ## Packages Masked from `::gentoo` in matrixOS Seeders
 

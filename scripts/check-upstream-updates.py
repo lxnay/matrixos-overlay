@@ -12,8 +12,10 @@ Designed for both human operators (concise table output) and LLM skills
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
+import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from functools import cmp_to_key
@@ -29,7 +31,18 @@ except ImportError as exc:
     )
     sys.exit(1)
 
-DEFAULT_GENTOO_REPO = Path("/var/db/repos/gentoo")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import portage_env  # noqa: E402
+
+
+def _load_sync_gentoo():
+    script_path = Path(__file__).resolve().parent / "sync-gentoo.py"
+    spec = importlib.util.spec_from_file_location("sync_gentoo", script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {script_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 # Non-package top-level directories in a Gentoo overlay.
 SKIP_TOP_DIRS: frozenset[str] = frozenset(
@@ -417,8 +430,32 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--gentoo-repo",
         type=Path,
-        default=DEFAULT_GENTOO_REPO,
-        help=f"Path to upstream Gentoo Portage tree (default: {DEFAULT_GENTOO_REPO}).",
+        default=None,
+        help=(
+            "Path to upstream Gentoo Portage tree "
+            "(default: <overlay>/.cache/gentoo if present or with --sync, "
+            "falling back to /var/db/repos/gentoo)."
+        ),
+    )
+    parser.add_argument(
+        "--sync",
+        action="store_true",
+        help=(
+            "Rootlessly pull/refresh the local Gentoo Portage snapshot into "
+            "<overlay>/.cache/gentoo (or --gentoo-repo) before checking."
+        ),
+    )
+    parser.add_argument(
+        "--sync-method",
+        choices=("auto", "rsync", "git", "tarball"),
+        default="auto",
+        help="Sync transport used with --sync (default: auto).",
+    )
+    parser.add_argument(
+        "--max-age",
+        type=float,
+        default=0.0,
+        help="With --sync, skip syncing if the local snapshot is newer than this many hours.",
     )
     parser.add_argument(
         "--arch",
@@ -468,15 +505,44 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     overlay_root = args.overlay_repo.resolve()
-    gentoo_root = args.gentoo_repo.resolve()
 
     if not overlay_root.is_dir():
         sys.stderr.write(f"Error: overlay directory not found: {overlay_root}\n")
         return 1
+
+    if args.sync:
+        gentoo_root = (
+            args.gentoo_repo.resolve()
+            if args.gentoo_repo is not None
+            else portage_env.default_local_gentoo_repo(overlay_root).resolve()
+        )
+        try:
+            sync_mod = _load_sync_gentoo()
+            sync_mod.sync_gentoo_tree(
+                gentoo_root,
+                method=args.sync_method,
+                max_age_hours=args.max_age,
+                quiet=args.as_json,
+            )
+        except (RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+            sys.stderr.write(f"Error syncing Gentoo Portage snapshot: {exc}\n")
+            return 1
+    else:
+        gentoo_root = portage_env.resolve_gentoo_repo(overlay_root, args.gentoo_repo)
+        if (
+            args.gentoo_repo is None
+            and gentoo_root == portage_env.SYSTEM_GENTOO_REPO
+            and not args.as_json
+        ):
+            sys.stderr.write(
+                f"Note: using system {gentoo_root} (pass --sync to fetch a fresh "
+                f"rootless snapshot into {portage_env.default_local_gentoo_repo(overlay_root)}).\n"
+            )
+
     if not gentoo_root.is_dir():
         sys.stderr.write(
             f"Error: Gentoo Portage directory not found: {gentoo_root}\n"
-            "Pass --gentoo-repo <path> if your Gentoo tree is elsewhere.\n"
+            "Pass --sync to pull a local rootless snapshot, or --gentoo-repo <path>.\n"
         )
         return 1
 
