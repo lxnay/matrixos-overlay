@@ -1,5 +1,4 @@
-# Copyright 1999-2025 Gentoo Authors
-# Copyright matrixOS 2026
+# Copyright 1999-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
@@ -17,54 +16,50 @@ EAPI=8
 # If any of the above applies to a user patch, the user should set the
 # corresponding variable in make.conf or the environment.
 
-GRUB_AUTOGEN=1
-GRUB_AUTORECONF=1
+if [[ ${PV} == 9999  ]]; then
+	GRUB_AUTORECONF=1
+	GRUB_BOOTSTRAP=1
+fi
 
-PYTHON_COMPAT=( python3_{11..14} )
+PYTHON_COMPAT=( python3_{11..15} )
 WANT_LIBTOOL=none
 
 if [[ -n ${GRUB_AUTORECONF} ]]; then
 	inherit autotools
 fi
 
-inherit bash-completion-r1 eapi9-ver flag-o-matic multibuild optfeature
+inherit eapi9-ver flag-o-matic multibuild optfeature
 inherit python-any-r1 secureboot toolchain-funcs verify-sig
 
 DESCRIPTION="GNU GRUB boot loader"
-HOMEPAGE="https://www.gnu.org/software/grub/"
+HOMEPAGE="https://gnu-grub.freedesktop.org/"
 
 MY_P=${P}
-if [[ ${PV} != 9999 ]]; then
-	if [[ ${PV} == *_alpha* || ${PV} == *_beta* || ${PV} == *_rc* ]]; then
-		# The quote style is to work with <=bash-4.2 and >=bash-4.3 #503860
-		MY_P=${P/_/'~'}
-		SRC_URI="
-			https://alpha.gnu.org/gnu/${PN}/${MY_P}.tar.xz
-			verify-sig? ( https://alpha.gnu.org/gnu/${PN}/${MY_P}.tar.xz.sig )
-		"
-		S=${WORKDIR}/${MY_P}
-	else
-		SRC_URI="
-			mirror://gnu/${PN}/${P}.tar.xz
-			verify-sig? ( mirror://gnu/${PN}/${P}.tar.xz.sig )
-		"
-		S=${WORKDIR}/${P%_*}
-	fi
+if [[ ${PV} == 9999 ]]; then
+	inherit git-r3
+	EGIT_REPO_URI="https://gitlab.freedesktop.org/gnu-grub/grub.git"
+else
+	BASE="https://gitlab.freedesktop.org/api/v4/projects/26558/packages/generic/source-assets"
+	# The quote style is to work with <=bash-4.2 and >=bash-4.3 #503860
+	MY_P=${P/_/'~'}
+	TAG=${P/_/-}
+	SRC_URI="
+		${BASE}/${TAG}/${MY_P}.tar.xz
+		verify-sig? ( ${BASE}/${TAG}/${MY_P}.tar.xz.sig )
+	"
+	S=${WORKDIR}/${MY_P}
 	BDEPEND="
 		verify-sig? (
-			sec-keys/openpgp-keys-grub
+			sec-keys/openpgp-keys-lsandova
 			sec-keys/openpgp-keys-unifont
 		)
 	"
-	KEYWORDS="~amd64 ~arm ~arm64 ~loong ~ppc ~ppc64 ~riscv ~sparc ~x86"
-else
-	inherit git-r3
-	EGIT_REPO_URI="https://git.savannah.gnu.org/git/grub.git"
+	KEYWORDS="amd64 arm arm64 ~loong ppc ppc64 ~riscv ~sparc x86"
 fi
 
 DEJAVU_VER=2.37
 DEJAVU=dejavu-fonts-ttf-${DEJAVU_VER}
-UNIFONT=unifont-17.0.02
+UNIFONT=unifont-17.0.05
 SRC_URI+="
 	fonts? (
 		mirror://gnu/unifont/${UNIFONT}/${UNIFONT}.pcf.gz
@@ -76,7 +71,7 @@ SRC_URI+="
 # Includes licenses for dejavu and unifont
 LICENSE="GPL-3+ BSD MIT fonts? ( GPL-2-with-font-exception ) themes? ( CC-BY-SA-3.0 BitstreamVera )"
 SLOT="2/${PVR}"
-IUSE="+branding +device-mapper doc efiemu +fonts mount nls protect +sbat4 sdl test +themes truetype libzfs"
+IUSE="+branding +device-mapper doc efiemu +fonts mount nls protect sdl test +themes truetype libzfs"
 
 GRUB_ALL_PLATFORMS=( coreboot efi-32 efi-64 emu ieee1275 loongson multiboot
 	qemu qemu-mips pc uboot xen xen-32 xen-pvh )
@@ -129,6 +124,7 @@ DEPEND="
 	ppc64? ( >=sys-apps/ibm-powerpc-utils-1.3.5 )
 	protect? ( dev-libs/libtasn1:= )
 "
+# matrixOS: use matrixos-artwork-grub for branding
 RDEPEND="${DEPEND}
 	branding? ( sys-boot/matrixos-artwork-grub )
 	kernel_linux? (
@@ -147,7 +143,7 @@ QA_MULTILIB_PATHS="usr/lib/grub/.*"
 QA_WX_LOAD="usr/lib/grub/*"
 
 PATCHES=(
-	"${FILESDIR}/grub-2.14-revert-image-base.patch"
+	"${FILESDIR}/grub-2.16-revert-arm64-limit-memory.patch"
 )
 
 pkg_setup() {
@@ -169,7 +165,7 @@ src_unpack() {
 		popd >/dev/null || die
 	elif use verify-sig; then
 		verify-sig_verify_detached "${DISTDIR}"/${MY_P}.tar.xz{,.sig} \
-			"${BROOT}"/usr/share/openpgp-keys/grub.asc
+			"${BROOT}"/usr/share/openpgp-keys/lsandova.asc
 	fi
 	if use fonts && use verify-sig; then
 		verify-sig_verify_detached "${DISTDIR}"/${UNIFONT}.pcf.gz{,.sig} \
@@ -294,7 +290,10 @@ src_configure() {
 
 src_compile() {
 	# Sandbox bug 404013.
-	use libzfs && { addpredict /etc/dfs; addpredict /dev/zfs; }
+	if use libzfs; then
+		addpredict /etc/dfs
+		addpredict /dev/zfs
+	fi
 
 	grub_do emake
 	use doc && grub_do_once emake -C docs html
@@ -360,7 +359,7 @@ grub_mkstandalone_secureboot() {
 			--locale-directory="${ED}/usr/share/locale"
 			--format="${target}"
 			--modules="part_gpt part_msdos"
-			--sbat="${ED}/usr/share/grub/sbat.csv"
+			--sbat="${ED}/usr/lib/grub/${target}/sbat.csv"
 			--output="${ED}/usr/lib/grub/grub-${target%-efi}.efi"
 			"boot/grub/grub.cfg=${T}/grub.cfg"
 		)
@@ -373,7 +372,7 @@ grub_mkstandalone_secureboot() {
 }
 
 src_install() {
-	grub_do emake install DESTDIR="${D}" bashcompletiondir="$(get_bashcompdir)"
+	grub_do emake install DESTDIR="${D}"
 	use doc && grub_do_once emake -C docs install-html DESTDIR="${D}"
 
 	einstalldocs
@@ -382,16 +381,13 @@ src_install() {
 	newins "${FILESDIR}"/grub.default-4 grub
 
 	if use branding && use themes ; then
+		# matrixOS: use matrixos-theme as default GRUB theme
 		sed -i -e 's:^#GRUB_THEME=.*$:GRUB_THEME="/boot/grub/themes/matrixos-theme/theme.txt":g' \
 			"${ED}/etc/default/grub" || die
 	fi
 
 	# https://bugs.gentoo.org/231935
 	dostrip -x /usr/lib/grub
-
-	sed -e "s/%PV%/${PV}/" "${FILESDIR}/sbat.csv" > "${T}/sbat.csv" || die
-	insinto /usr/share/grub
-	doins "${T}/sbat.csv"
 
 	if use elibc_musl; then
 		# https://bugs.gentoo.org/900348
