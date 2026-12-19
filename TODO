@@ -1,0 +1,19 @@
+# Overlay TODO
+
+## Cleanup Reminders (target: >= 2027-02-19, ~2 months after 2026-12-19)
+
+Assuming `sys-boot/grub-2.16-r2` and `sys-boot/shim-16.1_p8` have soaked cleanly across GRUB-based matrixOS installs and upgrades:
+
+- `sys-boot/grub` (drop legacy `2.14` rollback ebuilds):
+  - Remove `sys-boot/grub/grub-2.14-r2.ebuild` and `sys-boot/grub/grub-2.14-r5.ebuild`.
+  - Remove `2.14`-only files under `sys-boot/grub/files/`:
+    - `grub-2.14-efi_uga.patch`
+    - `grub-2.14-gfxpayload.patch`
+    - `sbat.csv.in`
+  - Remove the obsolete `<flag name="sbat4">` USE description from `sys-boot/grub/metadata.xml`.
+  - Regenerate `sys-boot/grub/Manifest` (`./scripts/portage-run.py -- ebuild sys-boot/grub/grub-2.16-r2.ebuild manifest`) and run `pkgcheck`.
+  - In `lxnay/matrixos`: remove stale `=sys-boot/grub-2.14* ~amd64` from `build/seeders/common/portage/package.accept_keywords/ostree`.
+
+- `sys-boot/shim` (drop legacy `16.1` rollback ebuild; keep package in overlay):
+  - Keep `sys-boot/shim` in `matrixos-overlay` (with `sys-boot/shim::gentoo` masked in `lxnay/matrixos`) so SecureBoot shim updates stay tightly controlled and vetted.
+  - Remove `sys-boot/shim/shim-16.1.ebuild` (Fedora `16.1-5`) once `16.1_p8` has baked, regenerate `sys-boot/shim/Manifest`, and run `pkgcheck`.
