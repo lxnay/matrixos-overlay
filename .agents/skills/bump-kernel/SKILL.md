@@ -101,8 +101,21 @@ What this does:
   ```
 - If the user wants old kernel versions pruned too, commit the bump first (keeping commits focused), then run the `clean-old-kernels` skill as a separate commit.
 
-## Step 6: Report, Commit & Push Policy
+## Step 6: Commit, Push & Report
 
-- Summarize: `old_ver -> new_ver` (upstream tag `matrixos-<new_ver>`), `linux-firmware` pin decision, quartet lockstep + `Manifest` verification, `pkgcheck` outcome, and whether old kernel versions can now be pruned.
-- **Commit** only when requested by the user (matching repo history: `sys-kernel/matrixos-kernel: version bump to <new_ver>`).
-- **Push** (`git push`) only when explicitly instructed by the user.
+Once Step 4 verification passes (zero `Manifest` / `${FILESDIR}` / quartet dependency regressions):
+
+1. **Stage only the touched kernel quartet directories** (verifying `git status -s` contains no unrelated edits):
+   ```bash
+   git add -A sys-kernel/matrixos-kernel sys-kernel/matrixos-initramfs sys-kernel/matrixos-kconfig virtual/dist-kernel
+   ```
+2. **Commit** (unless the user explicitly asked not to commit):
+   ```bash
+   git commit -m "sys-kernel/matrixos-kernel: version bump to <new_ver>"
+   ```
+3. **Push** to the remote (unless the user explicitly asked not to push):
+   ```bash
+   git push
+   ```
+   *(If you also run `clean-old-kernels` in Step 5, make it a separate follow-up commit and push.)*
+4. **Summarize**: `old_ver -> new_ver` (upstream tag `matrixos-<new_ver>`), `linux-firmware` pin decision, quartet lockstep + `Manifest` verification, `pkgcheck` outcome, and the pushed commit hash.

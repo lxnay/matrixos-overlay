@@ -108,4 +108,5 @@ Note: syncing `.cache/gentoo/` or fetching uncached distfiles during `ebuild ...
 
 - Keep commits small, focused, and logically stacked (one package or one script/feature per commit).
 - Follow Gentoo overlay commit style: `<category>/<pkg>: <short summary>` (or `scripts: <short summary>`), explaining *why* in the commit message when non-obvious.
-- Do **not** run `git push` or rewrite published history unless explicitly instructed by the user.
+- Never rewrite published history (`git push --force`, amending pushed commits).
+- For general ad-hoc edits, do **not** run `git push` unless explicitly instructed by the user. The automated maintenance skills (`auto-bump-packages`, `bump-kernel`, `clean-old-kernels`) **do** automatically stage, commit, and `git push` after all verification checks (`Manifest`, diff audit, `pkgcheck`) pass, unless the user requests dry-run/no-push.

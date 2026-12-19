@@ -92,8 +92,20 @@ Run all verification checks after cleanup:
    ./scripts/test.sh
    ```
 
-## Step 5: Report, Commit & Push Policy
+## Step 5: Commit, Push & Report
 
-- Summarize: kept versions, count of removed ebuilds and pruned `files/` entries, diff stat, and `pkgcheck` outcome (explicitly distinguishing zero cleanup regressions from any pre-existing `.skel` notices).
-- **Commit** only when requested by the user (stage the touched kernel quartet directories and commit with: `sys-kernel: prune old kernel ebuilds, keep latest <N>`), verifying `git status -s` shows only the intended kernel cleanup files.
-- **Push** (`git push`) only when explicitly instructed by the user.
+Once Step 4 verification passes (zero `Manifest` / `UnusedFiles` / quartet dependency regressions):
+
+1. **Stage only the touched kernel quartet directories** (verifying `git status -s` contains no unrelated edits):
+   ```bash
+   git add -A sys-kernel/matrixos-kernel sys-kernel/matrixos-initramfs sys-kernel/matrixos-kconfig virtual/dist-kernel
+   ```
+2. **Commit** (skip if 0 files changed, or if the user explicitly requested `--dry-run` / no-commit):
+   ```bash
+   git commit -m "sys-kernel: prune old kernel ebuilds, keep latest <N>"
+   ```
+3. **Push** to the remote (unless the user explicitly asked not to push):
+   ```bash
+   git push
+   ```
+4. **Summarize**: kept versions, count of removed ebuilds and pruned `files/` entries, `pkgcheck` outcome (distinguishing zero cleanup regressions from pre-existing `.skel` notices), and the pushed commit hash.

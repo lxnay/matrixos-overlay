@@ -133,6 +133,7 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    ```
    Unpacks sources and applies all patches inside `.cache/tmp/` completely rootless to prove patches still apply cleanly against the new upstream release!
    Note: `--sync` and fetching uncached distfiles during `manifest` require network access (still zero root credentials or `.git/` writes needed until committing).
-5. **Summarize clearly**:
-   - List each bumped package (`old_ver -> new_ver`), which superseded old ebuilds and stale `files/` entries were cleaned up, which local patches were preserved, which obsolete workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
-   - Only commit if the user asked to commit (one focused commit per package: `<cat>/<pkg>: version bump to <ver>`); never `git push` unless explicitly instructed.
+5. **Commit, push & summarize**:
+   - Once `Manifest`, upstream diff audit, and `pkgcheck` pass for a package (and unless the user explicitly asked not to commit/push):
+     - Stage that package directory (`git add -A <cat>/<pkg>`), commit one focused commit per package (`<cat>/<pkg>: version bump to <new_ver>`, or `<cat>/<pkg>: drop obsolete override` if removed), and run `git push` after all bumped packages are committed.
+   - Summarize each bumped package (`old_ver -> new_ver`), superseded old ebuilds and stale `files/` cleaned up, local patches preserved, obsolete workarounds dropped, `pkgcheck` / `Manifest` verification results, pushed commit hash(es), and any packages skipped pending user decision.
