@@ -48,6 +48,7 @@ When unsure whether a local patch is still required or whether a package is pinn
 
 ## 4. Script & Tooling Conventions
 
+- **Small, focused functions**: Keep functions in Python/Bash scripts short, single-purpose, and easy to scan (target ~15–40 lines). Decompose multi-step logic into small helpers and share common setup/tables instead of writing long, monolithic functions.
 - **Bash scripts (`scripts/*.sh`)**: Use `set -euo pipefail`, quote all variable expansions (`"${var}"`), and keep side effects explicit.
 - **Python scripts (`scripts/*.py`)**: Use Python 3 stdlib + the system `portage` module. Use `argparse`, provide `--dry-run` for any mutating script, avoid shell injection (pass argument lists to `subprocess.run`), and keep logic factored into testable functions.
 - **Tests are required for scripts**: Every script in `scripts/` must be covered by automated tests under `scripts/tests/` (Python `test_*.py` unit tests and/or BATS `*_test.bats` end-to-end tests) and pass `./scripts/test.sh` before completion.
@@ -72,7 +73,8 @@ Before declaring any change done or committing it, review your own diff line by 
    - Old upstream Gentoo bug workarounds were checked against the new upstream ebuild so obsolete hacks aren't carried blindly.
 3. **Kernel quartet consistency**:
    - After kernel bumps or cleanups, `sys-kernel/matrixos-{kernel,initramfs,kconfig}` and `virtual/dist-kernel` remain aligned and `*.skel` files are untouched unless intentionally edited.
-4. **Script safety & edge cases**:
+4. **Script safety, readability & edge cases**:
+   - Keep added/modified functions small and single-purpose; avoid long, monolithic blocks.
    - Scripts handle `-rN` revisions, two-component versions (`7.3` vs `7.3.1`), `9999` live ebuilds, missing directories, and `--dry-run` cleanly without mutating git or disk state on dry runs.
    - `./scripts/test.sh` passes with zero failures whenever any file under `scripts/` is added or modified.
 
