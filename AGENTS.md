@@ -8,14 +8,14 @@ This document defines the conventions, guardrails, and verification standards th
 
 Packages in this overlay fall into three categories:
 
-- **Kernel quartet (lockstep)** — `sys-kernel/matrixos-kernel`, `sys-kernel/matrixos-initramfs`, `sys-kernel/matrixos-kconfig`, and `virtual/dist-kernel`. Versioned together from `*.skel` templates via `scripts/bump-kernel.sh` and pruned via `scripts/clean-kernel.sh` (`scripts/clean-kernel.py`).
+- **Kernel quartet (lockstep)** — `sys-kernel/matrixos-kernel`, `sys-kernel/matrixos-initramfs`, `sys-kernel/matrixos-kconfig`, and `virtual/dist-kernel`. Versioned together from `*.skel` templates via `scripts/check-kernel-updates.py` / `scripts/bump-kernel.sh` and pruned via `scripts/clean-kernel.sh` (`scripts/clean-kernel.py`).
 - **matrixOS-native packages** — Packages unique to matrixOS (not in `::gentoo`), e.g. `acct-group/sudoers-config`, `acct-user/matrixos-*`, `app-admin/flatpak-remotes`, `app-admin/vector`, `gnome-base/dconf-setup`, `sys-apps/coolercontrold`, `sys-boot/matrixos-artwork-*`, `sys-power/asusctl`, `virtual/matrixos-*`, `x11-themes/matrixos-artwork-gnome`.
 - **Upstream Gentoo overrides** — Packages that also exist in `::gentoo` (synced rootlessly into `.cache/gentoo/` via `scripts/sync-gentoo.py`, falling back to `/var/db/repos/gentoo`) and are overridden here for OSTree compatibility, matrixOS branding/defaults, SecureBoot/SBAT integration, kernel integration, or temporary upstream bug workarounds.
 
 Other top-level directories:
 
-- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`, `sync-gentoo.py`, `portage_env.py`, `portage-run.py`, `test.sh`) and their tests (`scripts/tests/`).
-- `.agents/skills/` — Workspace agent skills (`auto-bump-packages`, `clean-old-kernels`).
+- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `check-kernel-updates.py`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`, `sync-gentoo.py`, `portage_env.py`, `portage-run.py`, `test.sh`) and their tests (`scripts/tests/`).
+- `.agents/skills/` — Workspace agent skills (`auto-bump-packages`, `bump-kernel`, `clean-old-kernels`).
 - `.cache/` — Gitignored rootless workspace (`gentoo/`, `distfiles/`, `tmp/`, `portage-config/`, `pkgcore-config/`, `xdg-cache/`, `vdb/`) used so syncing Portage, running `ebuild ... manifest`/`prepare`, and running `pkgcheck` never require root credentials.
 - `metadata/`, `profiles/` — Portage repository metadata (`layout.conf`, `repo_name`).
 
@@ -98,6 +98,7 @@ Run all applicable checks after your final edit:
 
 # Dry-run maintenance scripts before running them for real
 ./scripts/clean-kernel.sh --dry-run
+./scripts/check-kernel-updates.py
 ./scripts/check-upstream-updates.py --sync --max-age 6
 ```
 

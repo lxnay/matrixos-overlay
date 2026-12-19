@@ -74,6 +74,19 @@ teardown() {
     [ "$(wc -l < "${EBUILD_LOG}")" -eq 4 ]
 }
 
+@test "bump-kernel.sh rejects invalid version or already-existing version without --force" {
+    run bash -c "cd '${TEST_REPO}' && '${REPO_ROOT}/scripts/bump-kernel.sh' matrixos-7.3.11"
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"not a valid Portage version"* ]]
+
+    run bash -c "cd '${TEST_REPO}' && '${REPO_ROOT}/scripts/bump-kernel.sh' 7.3.10"
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"already exists"* ]]
+
+    run bash -c "cd '${TEST_REPO}' && '${REPO_ROOT}/scripts/bump-kernel.sh' --force 7.3.10"
+    [ "${status}" -eq 0 ]
+}
+
 @test "clean-kernel.sh --dry-run preserves repo state and ranks Portage versions" {
     run "${REPO_ROOT}/scripts/clean-kernel.sh" --repo "${TEST_REPO}" --dry-run
     [ "${status}" -eq 0 ]
