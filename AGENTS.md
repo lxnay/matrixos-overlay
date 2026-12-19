@@ -14,8 +14,8 @@ Packages in this overlay fall into three categories:
 
 Other top-level directories:
 
-- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`) and their unit tests (`scripts/tests/`).
-- `.agents/skills/` — Workspace agent skills (e.g. `auto-bump-packages`).
+- `scripts/` — Overlay maintenance scripts (`bump-kernel.sh`, `clean-kernel.sh`, `clean-kernel.py`, `check-upstream-updates.py`, `test.sh`) and their tests (`scripts/tests/`).
+- `.agents/skills/` — Workspace agent skills (`auto-bump-packages`, `clean-old-kernels`).
 - `metadata/`, `profiles/` — Portage repository metadata (`layout.conf`, `repo_name`).
 
 **Boundaries:**
@@ -29,7 +29,7 @@ Other top-level directories:
 - **Annotate local changes**: When overriding an upstream Gentoo ebuild, mark matrixOS-specific edits with `# matrixOS: <reason>` comments so future version bumps can immediately distinguish intentional changes from upstream drift.
 - **Keep the overlay minimal**: If an override only existed as a temporary workaround for an upstream Gentoo bug (e.g. `vala_setup` called in `pkg_setup` instead of `src_prepare`, missing `BDEPEND`, or a version ahead of Gentoo) and upstream has fixed or caught up with it, prefer removing the package from the overlay (confirming with the user if unsure and checking `../matrixos/build/seeders/*/portage/package.mask/`).
 - **Kernel quartet lockstep**: `virtual/dist-kernel` is owned by the matrixOS kernel pipeline — **never** bump it from upstream `::gentoo`. Always keep `sys-kernel/matrixos-{kernel,initramfs,kconfig}` and `virtual/dist-kernel` aligned.
-- **`files/` hygiene**: When bumping or removing ebuilds, sync any new upstream files needed from `/var/db/repos/gentoo/<cat>/<pkg>/files/`, preserve matrixOS-specific files/patches, verify every `${FILESDIR}` reference in remaining ebuilds resolves, and remove unreferenced stale upstream patches.
+- **`files/` & old-ebuild hygiene**: When bumping an overridden package to a new upstream version, remove superseded older `.ebuild` files in the same `SLOT` (unless pinned in `../matrixos/build/seeders/*/portage/` or explicitly kept), sync any new upstream files needed from `/var/db/repos/gentoo/<cat>/<pkg>/files/`, preserve matrixOS-specific files/patches, verify every `${FILESDIR}` reference in remaining ebuilds resolves, and remove unreferenced stale upstream patches.
 - **Target architecture**: matrixOS targets `amd64` (`x86-64-v3`). Watch `KEYWORDS` when bumping from upstream (some packages are stabilized to `amd64` here or rely on `../matrixos/build/seeders/*/portage/package.accept_keywords/`).
 
 ## 3. matrixOS / OSTree Invariants
@@ -48,7 +48,8 @@ When unsure whether a local patch is still required or whether a package is pinn
 ## 4. Script & Tooling Conventions
 
 - **Bash scripts (`scripts/*.sh`)**: Use `set -euo pipefail`, quote all variable expansions (`"${var}"`), and keep side effects explicit.
-- **Python scripts (`scripts/*.py`)**: Use Python 3 stdlib + the system `portage` module. Use `argparse`, provide `--dry-run` for any mutating script, avoid shell injection (pass argument lists to `subprocess.run`), and keep logic factored into testable functions with unit tests in `scripts/tests/`.
+- **Python scripts (`scripts/*.py`)**: Use Python 3 stdlib + the system `portage` module. Use `argparse`, provide `--dry-run` for any mutating script, avoid shell injection (pass argument lists to `subprocess.run`), and keep logic factored into testable functions.
+- **Tests are required for scripts**: Every script in `scripts/` must be covered by automated tests under `scripts/tests/` (Python `test_*.py` unit tests and/or BATS `*_test.bats` end-to-end tests) and pass `./scripts/test.sh` before completion.
 - **Do not hardcode machine-specific paths** without CLI overrides (default Gentoo tree to `/var/db/repos/gentoo` and repo root relative to the script, both overridable via flags).
 
 ## 5. Never Rely on the User to Catch Your Bugs
@@ -72,6 +73,7 @@ Before declaring any change done or committing it, review your own diff line by 
    - After kernel bumps or cleanups, `sys-kernel/matrixos-{kernel,initramfs,kconfig}` and `virtual/dist-kernel` remain aligned and `*.skel` files are untouched unless intentionally edited.
 4. **Script safety & edge cases**:
    - Scripts handle `-rN` revisions, two-component versions (`7.3` vs `7.3.1`), `9999` live ebuilds, missing directories, and `--dry-run` cleanly without mutating git or disk state on dry runs.
+   - `./scripts/test.sh` passes with zero failures whenever any file under `scripts/` is added or modified.
 
 ## 7. Required Verification Commands
 
@@ -84,8 +86,8 @@ ebuild <category>/<pkg>/<pkg>-<ver>.ebuild manifest
 # QA scan on touched packages (or whole repo)
 pkgcheck scan --repo . <category>/<pkg>
 
-# Run script unit tests
-python3 -m unittest discover -s scripts/tests -v
+# Run all script tests (bash -n, Python unit tests, BATS tests)
+./scripts/test.sh
 
 # Dry-run maintenance scripts before running them for real
 ./scripts/clean-kernel.sh --dry-run

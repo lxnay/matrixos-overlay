@@ -3,10 +3,11 @@ name: auto-bump-packages
 description: >-
   Check matrixos-overlay packages against upstream Gentoo Portage and auto-bump
   outdated ebuilds while preserving required matrixOS/OSTree patches, branding,
-  and SecureBoot integration, dropping obsolete upstream workarounds, and asking
-  the user whenever intent or patch compatibility is uncertain. Use when the
-  user asks to check for Gentoo upstream updates, bump overlay packages, or
-  sync overridden ebuilds with ::gentoo.
+  and SecureBoot integration, cleaning up superseded old ebuilds and stale
+  files/, dropping obsolete upstream workarounds, and asking the user whenever
+  intent or patch compatibility is uncertain. Use when the user asks to check
+  for Gentoo upstream updates, bump overlay packages, or sync overridden
+  ebuilds with ::gentoo.
 ---
 
 # Auto-Bump Overlay Packages from Upstream Gentoo
@@ -85,7 +86,7 @@ Stop and ask the user interactively whenever:
 2. **Major-version or conflicting rebase**: A local patch or `sbat.csv` / config file targets code that changed significantly in the new upstream version (e.g. `sys-boot/grub` 2.14 -> 2.16, `sys-boot/plymouth` 22 -> 24, `sys-boot/shim` 16.1 -> 16.1_p8).
 3. **Keywording change**: Upstream's new version is `~amd64` while the overlay previously stabilized `amd64` (and `../matrixos/build/seeders/*/portage/package.accept_keywords/` does not already accept `~amd64`).
 4. **Dropping an override completely**: Before deleting a whole package directory from the overlay because upstream fixed the workaround.
-5. **Keeping vs pruning old versions**: Whether to keep the previous ebuild alongside the bumped version or remove superseded older versions in the same package directory.
+5. **Pinned or multi-slot older versions**: Before removing an older ebuild in `<cat>/<pkg>/` if it is explicitly pinned in `../matrixos/build/seeders/*/portage/` or serves a distinct `SLOT` still needed by matrixOS.
 
 ## Step 4: Apply the Bump Cleanly
 
@@ -97,9 +98,12 @@ Stop and ask the user interactively whenever:
    - Apply only the required matrixOS/OSTree/branding edits to the new ebuild.
    - Annotate each non-obvious local change with `# matrixOS: <short reason>`.
    - If the overlay previously carried a local `-rN` revision above an identical upstream version, reset to the new upstream `PVR` unless the overlay needs to outrank an identical upstream `PVR`.
-4. **Verify `${FILESDIR}` references & prune orphans**:
-   - Confirm every `${FILESDIR}/...` path referenced by any remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
-   - Remove stale files under `files/` that are no longer referenced by any remaining `.ebuild` (confirming first if any file looks matrixOS-specific).
+4. **Clean up superseded old ebuilds**:
+   - Unless an older ebuild in `<cat>/<pkg>/` is explicitly pinned in `../matrixos/build/seeders/*/portage/`, serves a distinct `SLOT`, or the user explicitly asked to retain it, **remove superseded older `.ebuild` files** in the same `SLOT` via `git rm <cat>/<pkg>/<pn>-<old_ver>.ebuild` so the overlay stays minimal and doesn't accumulate stale ebuilds.
+   - If the new upstream version is `~amd64` and an older `amd64` stable version is still needed alongside it (check `../matrixos/build/seeders/*/portage/package.accept_keywords/`), ask the user whether to stabilize `KEYWORDS` on the new version or retain the previous stable ebuild.
+5. **Verify `${FILESDIR}` references & prune stale `files/`**:
+   - After removing superseded ebuilds, confirm every `${FILESDIR}/...` path referenced by any remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
+   - Remove stale upstream patches/files under `files/` that are no longer referenced by any remaining `.ebuild` via `git rm` (confirming with the user first if an unreferenced file looks matrixOS-specific).
 
 ## Step 5: Regenerate Manifest & Verify
 
@@ -122,5 +126,5 @@ Run these checks for every bumped package:
 4. **Optional build/prepare sanity check** (only if requested by the user or if a patch rebase is non-trivial):
    - Note that `ebuild ... prepare` may require root/portage permissions and distfiles; ask or report if not runnable in the current environment.
 5. **Summarize clearly**:
-   - List each bumped package (`old_ver -> new_ver`), which local patches were preserved, which obsolete patches/workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
+   - List each bumped package (`old_ver -> new_ver`), which superseded old ebuilds and stale `files/` entries were cleaned up, which local patches were preserved, which obsolete workarounds were dropped, any `pkgcheck` / `Manifest` verification results, and any packages skipped pending user decision.
    - Only commit if the user asked to commit (one focused commit per package: `<cat>/<pkg>: version bump to <ver>`); never `git push` unless explicitly instructed.
