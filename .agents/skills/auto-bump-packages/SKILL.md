@@ -3,11 +3,12 @@ name: auto-bump-packages
 description: >-
   Check matrixos-overlay packages against upstream Gentoo Portage and auto-bump
   outdated ebuilds while preserving required matrixOS/OSTree patches, branding,
-  and SecureBoot integration, cleaning up superseded old ebuilds and stale
-  files/, dropping obsolete upstream workarounds, and asking the user whenever
-  intent or patch compatibility is uncertain. Use when the user asks to check
-  for Gentoo upstream updates, bump overlay packages, or sync overridden
-  ebuilds with ::gentoo.
+  and SecureBoot integration, keeping the bumped version plus at least 2 older
+  versions (latest 3 per SLOT) and pruning older ebuilds/stale files/, showing
+  clear old-to-new and upstream-to-overlay diffs, dropping obsolete upstream
+  workarounds, and asking the user whenever intent or patch compatibility is
+  uncertain. Use when the user asks to check for Gentoo upstream updates, bump
+  overlay packages, or sync overridden ebuilds with ::gentoo.
 ---
 
 # Auto-Bump Overlay Packages from Upstream Gentoo
@@ -102,12 +103,13 @@ Stop and ask the user interactively whenever:
    - Apply only the required matrixOS/OSTree/branding edits to the new ebuild.
    - Annotate each non-obvious local change with `# matrixOS: <short reason>`.
    - If the overlay previously carried a local `-rN` revision above an identical upstream version, reset to the new upstream `PVR` unless the overlay needs to outrank an identical upstream `PVR`.
-4. **Clean up superseded old ebuilds**:
-   - Unless an older ebuild in `<cat>/<pkg>/` is explicitly pinned in `../matrixos/build/seeders/*/portage/`, serves a distinct `SLOT`, or the user explicitly asked to retain it, **remove superseded older `.ebuild` files** in the same `SLOT` from the working tree (`rm <cat>/<pkg>/<pn>-<old_ver>.ebuild`) so the overlay stays minimal and doesn't accumulate stale ebuilds (leaving `.git/` untouched until the final commit step).
-   - If the new upstream version is `~amd64` and an older `amd64` stable version is still needed alongside it (check `../matrixos/build/seeders/*/portage/package.accept_keywords/`), ask the user whether to stabilize `KEYWORDS` on the new version or retain the previous stable ebuild.
+4. **Prune only ebuilds older than the latest 3 (never delete the previous version)**:
+   - **Never delete the previous version.** Always keep the newly bumped ebuild plus at least **2 older versions** in the same `SLOT` (i.e. keep the latest **3** Portage-ranked versions in that `SLOT`, plus any older version explicitly pinned in `../matrixos/build/seeders/*/portage/` or serving a separate `SLOT`).
+   - Only remove ebuilds older than the latest 3 from the working tree (`rm <cat>/<pkg>/<pn>-<old_ver>.ebuild`), leaving `.git/` untouched until the final commit step.
+   - If the new upstream version is `~amd64` and not accepted by `../matrixos/build/seeders/*/portage/package.accept_keywords/`, ask the user whether to stabilize `amd64` on the new version (remembering the previous stable ebuild remains kept alongside it).
 5. **Verify `${FILESDIR}` references & prune stale `files/`**:
-   - After removing superseded ebuilds, confirm every `${FILESDIR}/...` path referenced by any remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
-   - Remove stale upstream patches/files under `files/` that are no longer referenced by any remaining `.ebuild` (`rm`), confirming with the user first if an unreferenced file looks matrixOS-specific.
+   - After pruning ebuilds older than the latest 3, confirm every `${FILESDIR}/...` path referenced by **any** remaining `.ebuild` in `<cat>/<pkg>/` exists in `files/`.
+   - Only remove stale upstream patches/files under `files/` that are no longer referenced by **any** remaining `.ebuild` (`rm`), confirming with the user first if an unreferenced file looks matrixOS-specific.
 
 ## Step 5: Regenerate Manifest & Verify (Rootless)
 
@@ -117,11 +119,15 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    ```bash
    ./scripts/portage-run.py -- ebuild <cat>/<pkg>/<pn>-<new_ver>.ebuild manifest
    ```
-2. **Audit the final upstream delta**:
-   ```bash
-   diff -u <gentoo_ebuild> <cat>/<pkg>/<pn>-<new_ver>.ebuild
-   ```
-   Verify the diff contains **only** intentional matrixOS changes — no accidental regressions of upstream Gentoo fixes.
+2. **Audit BOTH diffs** (and include them in your summary so the user can inspect changes at a glance):
+   - **Old overlay version -> New bumped version** (shows everything that changed between the previous ebuild and the new one):
+     ```bash
+     diff -u <prev_overlay_ebuild> <cat>/<pkg>/<pn>-<new_ver>.ebuild
+     ```
+   - **Upstream Gentoo -> New overlay version** (verifies the final delta contains **only** intentional matrixOS changes and no accidental regressions of upstream Gentoo fixes):
+     ```bash
+     diff -u <gentoo_ebuild> <cat>/<pkg>/<pn>-<new_ver>.ebuild
+     ```
 3. **Run QA scan rootlessly** (against the freshly synced `.cache/gentoo` master repo; first run warms `.cache/xdg-cache/`):
    ```bash
    ./scripts/portage-run.py -- pkgcheck scan --repo matrixos <cat>/<pkg>
@@ -133,7 +139,10 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    ```
    Unpacks sources and applies all patches inside `.cache/tmp/` completely rootless to prove patches still apply cleanly against the new upstream release!
    Note: `--sync` and fetching uncached distfiles during `manifest` require network access (still zero root credentials or `.git/` writes needed until committing).
-5. **Commit, push & summarize**:
-   - Once `Manifest`, upstream diff audit, and `pkgcheck` pass for a package (and unless the user explicitly asked not to commit/push):
+5. **Commit, push & summarize (with diffs)**:
+   - Once `Manifest`, both diff audits, and `pkgcheck` pass for a package (and unless the user explicitly asked not to commit/push):
      - Stage that package directory (`git add -A <cat>/<pkg>`), commit one focused commit per package (`<cat>/<pkg>: version bump to <new_ver>`, or `<cat>/<pkg>: drop obsolete override` if removed), and run `git push` after all bumped packages are committed.
-   - Summarize each bumped package (`old_ver -> new_ver`), superseded old ebuilds and stale `files/` cleaned up, local patches preserved, obsolete workarounds dropped, `pkgcheck` / `Manifest` verification results, pushed commit hash(es), and any packages skipped pending user decision.
+   - **Always show clear diffs in your report** for each bumped package:
+     - The unified diff between the previous overlay version and the new bumped version (`diff -u <prev_overlay_ebuild> <new_overlay_ebuild>` — concise or hunk-by-hunk if large, never omitted!).
+     - The unified diff between upstream Gentoo and the new overlay version (`diff -u <gentoo_ebuild> <new_overlay_ebuild>` — showing exact matrixOS customizations preserved).
+   - Also list: kept versions (latest 3), pruned older versions/stale `files/`, `pkgcheck` / `Manifest` verification results, pushed commit hash(es), and any packages skipped pending user decision.
