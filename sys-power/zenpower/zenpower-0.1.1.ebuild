@@ -5,7 +5,7 @@ EAPI=8
 
 inherit systemd udev
 
-DESCRIPTION="Power, telemetry, RGB, and input tuning suite for ASUS ROG Flow Z13 (GZ302EA)"
+DESCRIPTION="DMI-profile-driven power, telemetry, RGB, and input tuning suite for AMD Ryzen laptops"
 HOMEPAGE="https://github.com/lxnay/zenpower"
 SRC_URI="https://github.com/lxnay/${PN}/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz"
 
@@ -38,6 +38,7 @@ BDEPEND="
 src_compile() {
 	emake \
 		PREFIX="${EPREFIX}/usr" \
+		DATADIR="${EPREFIX}/usr/share" \
 		SYSCONFDIR="${EPREFIX}/etc" \
 		SYSTEMD_UNITDIR="$(systemd_get_systemunitdir)" \
 		UDEV_DIR="$(get_udevdir)" \
@@ -47,6 +48,7 @@ src_compile() {
 src_test() {
 	emake \
 		PREFIX="${EPREFIX}/usr" \
+		DATADIR="${EPREFIX}/usr/share" \
 		SYSCONFDIR="${EPREFIX}/etc" \
 		SYSTEMD_UNITDIR="$(systemd_get_systemunitdir)" \
 		UDEV_DIR="$(get_udevdir)" \
@@ -57,6 +59,7 @@ src_test() {
 src_install() {
 	emake \
 		PREFIX="${EPREFIX}/usr" \
+		DATADIR="${EPREFIX}/usr/share" \
 		SYSCONFDIR="${EPREFIX}/etc" \
 		SYSTEMD_UNITDIR="$(systemd_get_systemunitdir)" \
 		UDEV_DIR="$(get_udevdir)" \
@@ -72,13 +75,11 @@ pkg_postinst() {
 	systemd_reenable zenpower-tuner.service
 	systemd_reenable zenpower-watch.service
 
-	elog "zenpower feature flags can be toggled in /etc/zenpower.conf or via:"
+	elog "zenpower auto-detects supported hardware via DMI profiles in"
+	elog "  /usr/share/zenpower/profiles.d/ (local overrides: /etc/zenpower/profiles.d/)."
+	elog "On unsupported hardware, services exit cleanly with zero changes."
+	elog "Feature flags can be toggled in /etc/zenpower.conf or via:"
 	elog "  zenpower-tuner --set KEY=VAL"
-	elog "Ensure your kernel cmdline uses amd_pstate=active (no amd_pstate=guided),"
-	elog "workqueue.power_efficient=1, nmi_watchdog=0, and enable PPD GPU DPM via:"
-	elog "  powerprofilesctl configure-action amdgpu_dpm --enable"
-	elog "Run 'systemd-hwdb update && udevadm trigger /dev/input/event*' (or reboot)"
-	elog "and reattach the keyboard folio to activate touchpad Disable-While-Typing."
 }
 
 pkg_postrm() {
