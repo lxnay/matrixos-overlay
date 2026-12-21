@@ -6,7 +6,8 @@ EAPI=8
 LLVM_COMPAT=( {18..22} )
 LLVM_OPTIONAL=1
 CARGO_OPTIONAL=1
-PYTHON_COMPAT=( python3_{12..14} )
+PYTHON_COMPAT=( python3_{12..15} )
+MESON_MIN_VER="1.4.0"
 
 inherit flag-o-matic linux-info llvm-r2 meson-multilib python-any-r1 toolchain-funcs
 
@@ -142,7 +143,8 @@ DEPEND="${RDEPEND}
 	sysprof? ( >=dev-util/sysprof-capture-49.0[${MULTILIB_USEDEP}] )
 	video_cards_d3d12? ( >=dev-util/directx-headers-1.619.1[${MULTILIB_USEDEP}] )
 	valgrind? ( dev-debug/valgrind )
-	wayland? ( >=dev-libs/wayland-protocols-1.41 )
+	video_cards_virgl? ( vulkan? ( ~media-libs/venus-protocol-1.1.3 ) )
+	wayland? ( >=dev-libs/wayland-protocols-1.49 )
 	X? (
 		x11-libs/libXrandr[${MULTILIB_USEDEP}]
 		x11-base/xorg-proto
@@ -176,7 +178,7 @@ BDEPEND="
 		video_cards_imagination? ( ${CLC_DEPSTRING} )
 		video_cards_nvk? (
 			>=dev-util/bindgen-0.71.1
-			>=dev-util/cbindgen-0.26.0
+			>=dev-util/cbindgen-0.28.0
 			${RUST_DEPEND}
 			${CLC_DEPSTRING}
 		)
@@ -314,7 +316,6 @@ multilib_src_configure() {
 	   use video_cards_radeonsi ||
 	   use video_cards_virgl; then
 		emesonargs+=($(meson_feature vaapi gallium-va))
-		use vaapi && emesonargs+=( -Dva-libs-path="${EPREFIX}"/usr/$(get_libdir)/va/drivers )
 	else
 		emesonargs+=(-Dgallium-va=disabled)
 	fi
@@ -370,7 +371,7 @@ multilib_src_configure() {
 		vulkan_enable video_cards_v3d broadcom
 		vulkan_enable video_cards_vc4 broadcom
 		vulkan_enable video_cards_virgl virtio
-		emesonargs+=(-Dvulkan-layers=anti-lag,device-select,overlay)
+		emesonargs+=(-Dvulkan-layers=device-select,overlay)
 	fi
 
 	driver_list() {
