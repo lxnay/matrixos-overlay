@@ -28,12 +28,6 @@ RDEPEND="
 	sys-power/power-profiles-daemon
 	sys-power/RyzenAdj
 "
-BDEPEND="
-	app-shells/bash
-	dev-lang/python:*
-	sys-apps/sed
-	sys-devel/make
-"
 
 src_compile() {
 	emake \
