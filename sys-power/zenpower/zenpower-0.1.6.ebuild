@@ -25,6 +25,7 @@ RDEPEND="
 	sys-apps/grep
 	sys-apps/sed
 	sys-apps/systemd
+	sys-apps/util-linux
 	sys-power/power-profiles-daemon
 	sys-power/RyzenAdj
 "
