@@ -56,11 +56,13 @@ For each target package `<cat>/<pkg>`:
    - Check `overlay_only_files`, `gentoo_only_files`, and `diff -u` on any `shared_files` that differ between the overlay and `<gentoo_repo>/<cat>/<pkg>/files/`.
 4. **Consult matrixOS documentation and seeder configuration**:
    - Read [references/matrixos-overrides.md](./references/matrixos-overrides.md) for the known classification of overrides in this overlay.
-   - Check the companion `matrixos` repository (locally at `../matrixos` if available, otherwise `https://github.com/lxnay/matrixos`):
+   - Always check **whichever is newer** between the local checkout (`../matrixos/build/`, checking both `HEAD` and latest `origin/*` refs) and `https://github.com/lxnay/matrixos.git`:
      - `build/seeders/*/portage/package.mask/` (packages explicitly masked from `::gentoo` MUST stay in this overlay)
      - `build/seeders/*/portage/package.use/` (USE flags matrixOS expects, e.g. `ostree`, `grub`, `sbat4`, `pipewire-alsa`)
-     - `build/seeders/*/portage/package.accept_keywords/` (whether `~amd64` is already accepted for this package)
+     - `build/seeders/*/portage/package.accept_keywords/` (whether `~amd64` is already accepted for this package/version)
+     - `build/seeders/*/packages.conf` (packages pinned to `::matrixos` vs unpinned)
      - `release/` and `image/` hooks (OSTree layout, bootloader, SecureBoot assumptions)
+     - If a package is NOT accepted as `~amd64` in `matrixos.git` (e.g. `sys-boot/grub`, `sys-boot/plymouth`), treat it as wanting **stable** releases — do not propose bumping to `~amd64` or `_rc` versions unless `matrixos.git` opts in or the user asks.
 
 ## Step 3: Classify Every Local Change (Keep vs Drop vs Ask)
 
@@ -89,7 +91,7 @@ Evaluate every hunk in the local diff and every file in `files/`:
 Stop and ask the user interactively whenever:
 1. **Ambiguous patch necessity**: It is unclear whether a local patch/tweak is still required by OSTree or matrixOS, or whether upstream already subsumed it.
 2. **Major-version or conflicting rebase**: A local patch or `sbat.csv` / config file targets code that changed significantly in the new upstream version (e.g. `sys-boot/grub` 2.14 -> 2.16, `sys-boot/plymouth` 22 -> 24, `sys-boot/shim` 16.1 -> 16.1_p8).
-3. **Keywording change**: Upstream's new version is `~amd64` while the overlay previously stabilized `amd64` (and `../matrixos/build/seeders/*/portage/package.accept_keywords/` does not already accept `~amd64`).
+3. **Keywording change**: Upstream's new version is `~amd64` (or `_rc`) while the overlay previously stabilized `amd64` (and `matrixos.git`'s `build/seeders/*/portage/package.accept_keywords/` does not already accept `~amd64` for that version). Do **not** auto-bump packages that `matrixos.git` keeps on stable `amd64` (such as `sys-boot/grub` and `sys-boot/plymouth`); only bump or ask if `matrixos.git` already accepts `~amd64` for that version or the user explicitly requests it.
 4. **Dropping an override completely**: Before deleting a whole package directory from the overlay because upstream fixed the workaround.
 5. **Pinned or multi-slot older versions**: Before removing an older ebuild in `<cat>/<pkg>/` if it is explicitly pinned in `../matrixos/build/seeders/*/portage/` or serves a distinct `SLOT` still needed by matrixOS.
 
