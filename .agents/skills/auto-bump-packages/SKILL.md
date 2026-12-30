@@ -34,7 +34,12 @@ Useful flags:
 Notes:
 - `virtual/dist-kernel` is intentionally excluded; kernel bumps are handled in lockstep via `./scripts/bump-kernel.sh`.
 - Always use the `gentoo_repo`, `gentoo_ebuild`, and `gentoo_base_ebuild` paths emitted by the JSON output (which point into `.cache/gentoo/`), rather than hardcoding `/var/db/repos/gentoo`.
-- If the user did not specify which packages to bump, present the outdated summary table (`./scripts/check-upstream-updates.py`) and confirm scope before modifying multiple risky/major-version packages at once.
+- **Always cross-check `matrixos.git` `build/seeders/` BEFORE recommending or applying bumps**:
+  - Inspect **whichever is newer** between the local checkout (`../matrixos/build/seeders/`, checking `HEAD` as well as latest `origin/main` and `devel` branches) and `https://github.com/lxnay/matrixos.git`.
+  - Check **effective keywords** (`make.conf` `ACCEPT_KEYWORDS` — default stable `amd64` — plus `build/seeders/*/portage/package.accept_keywords/*`, including symlinks to `common/`). Only treat `~amd64` upstream versions as actionable if `matrixos.git` explicitly accepts `~amd64` for that package/version (e.g. `=media-libs/mesa-26* ~amd64`). For every package kept on stable `amd64` in `matrixos.git` (e.g. `gnome-base/gdm`, `gnome-base/gnome-control-center`, `sys-boot/grub`, `sys-boot/plymouth`, `media-video/pipewire`), **do not** recommend bumping to `~amd64` or `_rc` versions unless the user explicitly asks.
+  - Check **effective USE flags** across all seeder flavors (`common`, `00-bedrock`, `10-server`, `20-gnome`, `21-cosmic`, `22-kde`, etc.): `make.conf` (`USE`, `VIDEO_CARDS`, `GRUB_PLATFORMS`, `PYTHON_TARGETS`) and `build/seeders/*/portage/package.use/*`. Verify that any new/removed/renamed `IUSE` or `REQUIRED_USE` in the upstream ebuild is compatible with what `matrixos.git` configures (and flag any `package.use` adjustments needed).
+  - Check **masks & repo pins**: `build/seeders/*/portage/package.mask/*` and `build/seeders/*/packages.conf` (`::matrixos` pins).
+- If the user did not specify which packages to bump, present the summary separating **actionable updates** (matching `matrixos.git`'s active keyword track) from **skipped `~amd64` / pre-release updates**, and confirm scope before modifying multiple risky/major-version packages at once.
 
 ## Step 2: Extract the Exact Local Delta & Gather matrixOS Context
 
@@ -56,13 +61,13 @@ For each target package `<cat>/<pkg>`:
    - Check `overlay_only_files`, `gentoo_only_files`, and `diff -u` on any `shared_files` that differ between the overlay and `<gentoo_repo>/<cat>/<pkg>/files/`.
 4. **Consult matrixOS documentation and seeder configuration**:
    - Read [references/matrixos-overrides.md](./references/matrixos-overrides.md) for the known classification of overrides in this overlay.
-   - Always check **whichever is newer** between the local checkout (`../matrixos/build/`, checking both `HEAD` and latest `origin/*` refs) and `https://github.com/lxnay/matrixos.git`:
-     - `build/seeders/*/portage/package.mask/` (packages explicitly masked from `::gentoo` MUST stay in this overlay)
-     - `build/seeders/*/portage/package.use/` (USE flags matrixOS expects, e.g. `ostree`, `grub`, `sbat4`, `pipewire-alsa`)
-     - `build/seeders/*/portage/package.accept_keywords/` (whether `~amd64` is already accepted for this package/version)
+   - Always check **whichever is newer** between the local checkout (`../matrixos/build/`, checking `HEAD`, `origin/main`, and `devel` refs) and `https://github.com/lxnay/matrixos.git` across **all** seeder flavors (`common`, `00-bedrock`, `10-server`, `20-gnome`, `21-cosmic`, `22-kde`, etc.):
+     - `build/seeders/*/portage/make.conf` (`ACCEPT_KEYWORDS`, global `USE`, `VIDEO_CARDS`, `GRUB_PLATFORMS`, `PYTHON_TARGETS`)
+     - `build/seeders/*/portage/package.accept_keywords/*` (whether `~amd64` is explicitly accepted for this exact package/version — if NOT, treat the package as **stable `amd64` only** and do not bump to `~amd64` or `_rc` versions unless the user explicitly asks)
+     - `build/seeders/*/portage/package.use/*` (every USE flag matrixOS enables or disables for this package — verify against the new upstream ebuild's `IUSE`, `REQUIRED_USE`, and `DEPEND`/`RDEPEND` so removed, renamed, or newly added flags do not break seeder builds)
+     - `build/seeders/*/portage/package.mask/*` (packages explicitly masked from `::gentoo` MUST stay in this overlay)
      - `build/seeders/*/packages.conf` (packages pinned to `::matrixos` vs unpinned)
      - `release/` and `image/` hooks (OSTree layout, bootloader, SecureBoot assumptions)
-     - If a package is NOT accepted as `~amd64` in `matrixos.git` (e.g. `sys-boot/grub`, `sys-boot/plymouth`), treat it as wanting **stable** releases — do not propose bumping to `~amd64` or `_rc` versions unless `matrixos.git` opts in or the user asks.
 
 ## Step 3: Classify Every Local Change (Keep vs Drop vs Ask)
 
@@ -91,9 +96,10 @@ Evaluate every hunk in the local diff and every file in `files/`:
 Stop and ask the user interactively whenever:
 1. **Ambiguous patch necessity**: It is unclear whether a local patch/tweak is still required by OSTree or matrixOS, or whether upstream already subsumed it.
 2. **Major-version or conflicting rebase**: A local patch or `sbat.csv` / config file targets code that changed significantly in the new upstream version (e.g. `sys-boot/grub` 2.14 -> 2.16, `sys-boot/plymouth` 22 -> 24, `sys-boot/shim` 16.1 -> 16.1_p8).
-3. **Keywording change**: Upstream's new version is `~amd64` (or `_rc`) while the overlay previously stabilized `amd64` (and `matrixos.git`'s `build/seeders/*/portage/package.accept_keywords/` does not already accept `~amd64` for that version). Do **not** auto-bump packages that `matrixos.git` keeps on stable `amd64` (such as `sys-boot/grub` and `sys-boot/plymouth`); only bump or ask if `matrixos.git` already accepts `~amd64` for that version or the user explicitly requests it.
-4. **Dropping an override completely**: Before deleting a whole package directory from the overlay because upstream fixed the workaround.
-5. **Pinned or multi-slot older versions**: Before removing an older ebuild in `<cat>/<pkg>/` if it is explicitly pinned in `../matrixos/build/seeders/*/portage/` or serves a distinct `SLOT` still needed by matrixOS.
+3. **Keywording change**: Upstream's new version is `~amd64` (or `_rc`/`_beta`/`_alpha`) while `matrixos.git` (`build/seeders/*/portage/make.conf` and `package.accept_keywords/*`) keeps that package on stable `amd64`. Do **not** auto-bump or stabilize such packages; skip them by default and only bump if `matrixos.git` accepts `~amd64` for that version or the user explicitly asks.
+4. **USE flag / `REQUIRED_USE` change affecting seeders**: The new upstream ebuild removes, renames, or adds a USE flag or `REQUIRED_USE` constraint that conflicts with `matrixos.git`'s `build/seeders/*/portage/package.use/*` or `make.conf` (e.g. dropped `gtk`/`kde` flags or new `X` flag requirements).
+5. **Dropping an override completely**: Before deleting a whole package directory from the overlay because upstream fixed the workaround.
+6. **Pinned or multi-slot older versions**: Before removing an older ebuild in `<cat>/<pkg>/` if it is explicitly pinned in `../matrixos/build/seeders/*/portage/` or serves a distinct `SLOT` still needed by matrixOS.
 
 ## Step 4: Apply the Bump Cleanly
 
@@ -147,4 +153,4 @@ Run these checks for every bumped package via `./scripts/portage-run.py` (uses `
    - **Always show clear diffs in your report** for each bumped package:
      - The unified diff between the previous overlay version and the new bumped version (`diff -u <prev_overlay_ebuild> <new_overlay_ebuild>` — concise or hunk-by-hunk if large, never omitted!).
      - The unified diff between upstream Gentoo and the new overlay version (`diff -u <gentoo_ebuild> <new_overlay_ebuild>` — showing exact matrixOS customizations preserved).
-   - Also list: kept versions (latest 3), pruned older versions/stale `files/`, `pkgcheck` / `Manifest` verification results, pushed commit hash(es), and any packages skipped pending user decision.
+   - Also list: `matrixos.git` keyword & USE-flag compatibility check, kept versions (latest 3), pruned older versions/stale `files/`, `pkgcheck` / `Manifest` verification results, pushed commit hash(es), and any packages skipped pending user decision or stable keywording.
